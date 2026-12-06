@@ -1,0 +1,120 @@
+/*
+  VOICE   장난스럽고 통쾌한 사무실 복수극
+  IDEA    퇴근 후 꺼진 사무실의 모니터 하나: 게임은 그 화면 속, 메뉴는 모니터에 붙인 포스트잇
+  PICTURE 게임 캔버스 자체가 주인공 (첫 화면의 대부분)
+  COLOUR  밤 사무실 먹색 바탕, 포스트잇 노랑, 결재 도장 빨강
+  TYPE    Black Han Sans(제목, 말풍선) + Noto Sans KR(본문)
+*/
+:root {
+  color-scheme: dark;
+  --bg: #15171b;
+  --bezel: #23262c;
+  --ink: #f4f1e8;
+  --muted: #a7a9ad;
+  --note: #ffd43b;
+  --note-ink: #2b2410;
+  --stamp: #e03131;
+  --line: #3a3e46;
+}
+* { box-sizing: border-box; min-width: 0; }
+body {
+  margin: 0; background: radial-gradient(ellipse at 50% 0%, #22262d 0%, var(--bg) 60%);
+  color: var(--ink); font: 16px/1.55 "Noto Sans KR", system-ui, sans-serif; min-height: 100vh; overflow-x: clip;
+}
+.shell { max-width: 1040px; margin: 0 auto; padding: clamp(14px, 3vw, 32px) max(3vw, 10px) 28px; }
+.top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+h1 { font: 400 clamp(30px, 5vw, 46px)/1.05 "Black Han Sans", sans-serif; margin: 0; letter-spacing: .5px; }
+h1::after { content: ""; display: inline-block; width: .32em; height: .32em; margin-left: .15em; background: var(--stamp); border-radius: 50%; }
+.sub { margin: 0; color: var(--muted); }
+
+.monitor { background: var(--bezel); border-radius: 18px; padding: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.06); }
+.stage { position: relative; border-radius: 8px; overflow: hidden; background: #000; }
+#game { display: block; width: 100%; aspect-ratio: 16 / 10; touch-action: none; cursor: crosshair; }
+
+/* 점수판 */
+.hud { position: absolute; inset: 10px 10px auto; display: flex; justify-content: space-between; gap: 8px; pointer-events: none; flex-wrap: wrap; }
+.hud-l, .hud-r, .scorebox, .mental { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.hud-r { pointer-events: auto; }
+.pill { background: rgba(15,16,20,.78); border: 1px solid rgba(255,255,255,.12); padding: 4px 10px; border-radius: 999px; font-size: 14px; white-space: nowrap; }
+.pill small, .mental small { color: var(--muted); font-size: 12px; }
+.pill b { font: 400 18px "Black Han Sans", sans-serif; }
+.pill.map { background: var(--note); color: var(--note-ink); border: 0; font-weight: 700; }
+.pill.stance { color: #8ce99a; }
+.pill.stance.up { color: #fff; background: var(--stamp); }
+.mental { background: rgba(15,16,20,.78); padding: 4px 10px; border-radius: 999px; }
+.bar { width: clamp(70px, 14vw, 150px); height: 10px; border-radius: 5px; background: #3b3f47; overflow: hidden; }
+#mentalFill { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, var(--stamp), #fab005, #51cf66); transition: width .15s; }
+.hb { font: 700 13px "Noto Sans KR", sans-serif; color: var(--ink); background: rgba(15,16,20,.78); border: 1px solid rgba(255,255,255,.18); border-radius: 999px; padding: 6px 12px; min-height: 34px; cursor: pointer; }
+.hb:hover { background: rgba(40,42,50,.9); }
+
+/* 메뉴 화면 (포스트잇) */
+.screen { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: rgba(10,11,14,.45); overflow-y: auto; }
+.screen[hidden], .hud[hidden], .toolbar[hidden], [hidden] { display: none !important; }
+.note { position: relative; background: var(--note); color: var(--note-ink); padding: clamp(18px, 3vw, 30px); border-radius: 4px; width: min(440px, 100%);
+  box-shadow: 0 18px 40px rgba(0,0,0,.45); transform: rotate(-1.2deg); }
+.note::before { content: ""; position: absolute; top: -12px; left: 50%; width: 110px; height: 26px; transform: translateX(-50%) rotate(2deg); background: rgba(255,255,255,.45); }
+.note.wide { width: min(980px, 100%); transform: rotate(-.4deg); }
+.note h2 { font: 400 clamp(28px, 4.4vw, 42px)/1.08 "Black Han Sans", sans-serif; margin: 0 0 16px; text-wrap: balance; }
+.stamp { position: absolute; top: 16px; right: 14px; font: 400 18px "Black Han Sans", sans-serif; color: var(--stamp); border: 3px solid var(--stamp); border-radius: 8px; padding: 2px 10px; transform: rotate(12deg); opacity: .85; }
+.btns { display: flex; gap: 10px; flex-wrap: wrap; }
+.btns.col { flex-direction: column; }
+button { font-family: inherit; }
+.big { flex: 1 1 160px; min-height: 64px; font: 400 22px "Black Han Sans", sans-serif; color: #fff; background: #1f2126; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; box-shadow: 0 4px 0 #000; transition: transform .08s; }
+.big small { font: 400 13px "Noto Sans KR", sans-serif; color: #c9cbd0; }
+.big.alt { background: var(--stamp); box-shadow: 0 4px 0 #8a1c1c; }
+.big.alt small { color: #ffe3e3; }
+.big:hover { transform: translateY(-2px); }
+.big:active { transform: translateY(2px); box-shadow: 0 2px 0 #000; }
+.ghost { min-height: 44px; font: 700 15px "Noto Sans KR", sans-serif; background: transparent; color: var(--note-ink); border: 2px solid var(--note-ink); border-radius: 10px; padding: 8px 16px; cursor: pointer; }
+.ghost:hover { background: rgba(0,0,0,.08); }
+button:focus-visible { outline: 3px solid #4dabf7; outline-offset: 2px; }
+.tiny { font-size: 13px; margin: 14px 0 0; opacity: .7; }
+.rule { margin: -6px 0 16px; font-weight: 700; }
+.quote { font: 400 22px "Black Han Sans", sans-serif; color: var(--stamp); margin: 0 0 14px; }
+.note .who { margin: -8px 0 14px; font-weight: 700; }
+.lab { display: block; font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+#nameInput { width: 100%; font: 400 26px "Black Han Sans", sans-serif; color: var(--note-ink); background: #fff8dc; border: 2px solid var(--note-ink); border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; }
+#nameInput::placeholder { color: #b3a674; }
+#nameInput:focus-visible { outline: 3px solid #4dabf7; outline-offset: 2px; }
+.result { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 8px; }
+.result div { background: rgba(0,0,0,.08); border-radius: 8px; padding: 8px 12px; }
+.result small { display: block; font-size: 13px; }
+.result b { font: 400 34px "Black Han Sans", sans-serif; }
+.newrec { margin: 4px 0 0; font: 400 20px "Black Han Sans", sans-serif; color: var(--stamp); }
+.result + .newrec + .tiny { margin-top: 6px; }
+.btns:last-child { margin-top: 16px; }
+
+.maplist { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.mapcard { text-align: left; background: #fff8dc; border: 2px solid var(--note-ink); border-radius: 10px; padding: 8px; cursor: pointer; display: flex; flex-direction: column; gap: 3px; color: var(--note-ink); transition: transform .1s; }
+.mapcard:hover { transform: translateY(-3px) rotate(-.6deg); }
+.mapcard canvas { width: 100%; aspect-ratio: 16 / 10; border-radius: 6px; display: block; margin-bottom: 4px; }
+.mapcard strong { font: 400 22px "Black Han Sans", sans-serif; }
+.mapcard .who { font-weight: 700; font-size: 14px; }
+.mapcard .desc { font-size: 13px; line-height: 1.4; }
+.mapcard .best { margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--stamp); }
+
+/* 도구 막대 */
+.toolbar { display: flex; gap: 4px; padding: 10px 2px 0; overflow-x: auto; }
+.tool { position: relative; flex: 1 0 52px; max-width: 76px; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 58px; padding: 5px 2px 4px; border-radius: 10px; background: #2d3037; border: 2px solid transparent; color: var(--ink); font: 700 11px "Noto Sans KR", sans-serif; cursor: pointer; white-space: nowrap; }
+.tool span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.tool .ico { width: 38px; height: 38px; background: #3a3e46; border-radius: 8px; }
+.tool kbd { position: absolute; top: 2px; left: 5px; font: 700 11px "Noto Sans KR", sans-serif; color: var(--muted); }
+.tool.on { border-color: var(--note); background: #3b3820; }
+.tool:hover { background: #363a42; }
+.help { color: var(--muted); font-size: 14px; margin: 12px 4px 0; min-height: 1.4em; }
+
+@media (max-width: 700px) {
+  .maplist { grid-template-columns: minmax(0, 1fr); }
+  .mapcard { flex-direction: row; flex-wrap: wrap; align-items: center; }
+  .mapcard canvas { width: 120px; margin: 0 8px 0 0; }
+  .tool span { display: none; }
+  .tool { padding: 4px; flex-basis: 52px; }
+  .pill { font-size: 12px; padding: 3px 8px; }
+  .pill b { font-size: 15px; }
+  .screen { position: fixed; z-index: 10; place-items: start center; padding-top: 28px; background: rgba(10,11,14,.82); }
+  .hud { inset: 6px 6px auto; gap: 4px; }
+  .pill.map, .mental small { display: none; }
+  .hb { font-size: 11px; min-height: 28px; padding: 4px 8px; }
+  .bar { width: 60px; }
+}
+@media (prefers-reduced-motion: reduce) { .big, .mapcard { transition: none; } }

@@ -1,0 +1,200 @@
+// =============================================================
+//  게임 설정 파일
+//  - 맵, 캐릭터, 물건, 대사, 점수, 난이도를 여기서 바꿀 수 있어요.
+//  - 코드(game.js)를 건드리지 않고 이 파일만 고쳐도 게임 내용이 바뀝니다.
+// =============================================================
+window.GAME_CONFIG = {
+  width: 960,   // 게임 내부 해상도 (화면 크기에 맞춰 자동으로 늘어나거나 줄어듦)
+  height: 600,
+
+  // ---------------------------------------------------------
+  // 공통 대사: 맵마다 따로 정하지 않은 대사는 여기서 고릅니다.
+  // ---------------------------------------------------------
+  lines: {
+    head:       ['악!', '아악!', '내 머리!!'],            // 머리에 맞았을 때
+    body:       ['아야!', '윽!', '아이고!'],               // 몸에 맞았을 때
+    heavy:      ['어어어...?', '으아악!', '휘청...'],       // 무거운 물건에 맞아 휘청할 때
+    finger:     ['뭐... 뭐라고?!', '너 지금 그거 뭐야?!', '이런 무례한!'], // 손가락 욕을 봤을 때
+    wet:        ['차가워!', '으악, 물?!', '뭐야 이거?!'],          // 물총에 맞았을 때
+    begging:    ['제발 그만...', '내가 잘못했어...', '살려줘...'],         // 많이 맞았을 때 (자유 모드)
+    idle:       ['일 안 하나?', '오늘 야근이야.', '보고서 아직이야?'],     // 한동안 안 맞았을 때 (자유 모드)
+    warning:    ['흠...?', '...?'],                       // 뒤돌아보기 직전 (점수 모드)
+    suspicious: ['누구야?!', '방금 뭐였지?', '어떤 놈이야?!'],   // 맞고 나서 뒤돌아볼 때
+    relieved:   ['...기분 탓인가.', '흠, 이상하네.'],        // 아무도 못 찾았을 때
+    caught:     ['너 따라와!!!'],                          // 들켰을 때 (다가와서 멱살 잡기 직전)
+    // 짜증 나는 잔소리: 자유 모드에서 가만히 있을 때 / 점수 모드에서 뒤돌아 일하는 동안
+    nag:        ['이거 내일 아침까지 해 와.', '나 때는 말이야~', '요즘 애들은 근성이 없어.', '주말에 잠깐 나올 수 있지?',
+                 '이게 최선이야? 다시 해 와.', '칼퇴? 일은 다 했고?', '회식 빠지면 알지?'],
+    // 멘탈 단계 (자유 모드): 2단계 = 멘탈 60% 이하, 3단계 = 30% 이하
+    hit2:       ['아파... 왜 이래...', '그, 그만해!', '윽... 진심이야?'],      // 2단계에서 맞았을 때
+    hit3:       ['살려 주세요...', '엄마...', '잘못했어요... 흑흑'],          // 3단계에서 맞았을 때
+    idle2:      ['나한테 왜 이러는 거야...', '내가 뭘 잘못했다고...', '오늘 일진이 왜 이래...'],
+    idle3:      ['흑... 사표 쓸까...', '나도 힘들다고...', '다 내가 잘못했어...']
+  },
+
+  // ---------------------------------------------------------
+  // 맵 3개
+  //  bossPos: 상사가 서 있는 위치 (x, 발 위치 y, 크기 배율)
+  //  items:   이 맵에서 던질 수 있는 물건 (아래 items의 id)
+  //  boss:    코드로 그릴 때 쓰는 캐릭터 색상/머리 모양 (이미지를 넣으면 무시됨)
+  // ---------------------------------------------------------
+  maps: [
+    {
+      id: 'office', name: '사무실', bossName: '김부장',
+      desc: '창밖을 보며 딴짓하는 상사. 파티션 뒤에 숨어서 노려보세요.',
+      bossPos: { x: 520, y: 350, scale: 0.95 },  // 배경 이미지의 바닥선(약 55%)에 맞춤
+      coverLine: 0.09,                          // 파티션 윗선 높이 비율
+      items: ['paper', 'pen', 'postit', 'tape', 'stapler', 'mouse', 'calculator', 'coffee', 'cupnoodle', 'binder', 'shoe', 'plant', 'keyboard'],
+      boss: { suit: '#3b4a5a', tie: '#c0392b', skin: '#f1c6a0', hair: 'bald', hairColor: '#3a2e28', glasses: true },
+      lines: {}
+    },
+    {
+      id: 'classroom', name: '교실', bossName: '담임선생님',
+      desc: '칠판에 판서 중인 선생님. 책 더미 뒤에 숨어서 노려보세요.',
+      bossPos: { x: 480, y: 440, scale: 1.05 },  // 배경 이미지의 바닥선(약 67%)에 맞춤
+      coverLine: 0.515,                         // 엄폐물 이미지에서 숨는 기준선(책상 윗면)의 높이 비율
+      items: ['chalk', 'plane', 'triangle', 'ruler', 'eraser', 'balloon', 'milk', 'rollbook', 'ball', 'lunchbox', 'slipper', 'textbook', 'globe'],
+      caughtAction: 'paper',                    // 들키면 멱살 대신 종이를 쾅 (grab = 멱살)
+      paper: { title: '반성문', sub: '학년      반      이름:', stamp: '10장' },   // 내려놓는 종이 모양
+      caughtResult: '반성문 쓰는 중...',
+      boss: { suit: '#6d5a44', tie: '#2c6e49', skin: '#f3cba5', hair: 'neat', hairColor: '#1f1a17', glasses: true },
+      lines: {
+        idle:       ['떠든 사람 이름 적는다.', '숙제 안 해 왔지?', '조용히 해!'],
+        nag:        ['이것도 몰라? 중학생도 알아.', '너희 때문에 내가 늙는다.', '오늘 숙제 두 배다.', '떠든 사람 다 남아!',
+                     '내가 너희 나이 땐 말이야~', '다음 주에 쪽지 시험 본다.'],
+        idle3:      ['흑... 교직 그만둘까...', '다 내 잘못이다...', '선생님도 사람이야...'],
+        suspicious: ['누가 던졌어?!', '어떤 녀석이야?!'],
+        caughtPaper: ['반성문 써 와!!!', '반성문 10장!!!']   // 반성문을 내려놓을 때
+      }
+    },
+    {
+      id: 'seatmate', name: '교실 옆자리', bossName: '짝꿍',
+      desc: '옆자리 짝꿍. 들키면 선생님한테 이르니까 조심하세요!',
+      scene: 'classroom',                       // 코드 그림 배경은 교실 것을 같이 씀
+      bossPos: { x: 620, y: 520, scale: 1.3 },  // 옆자리라서 더 가깝고 크게
+      hitMaxY: 380,
+      coverLine: 0.515,                             // 이 선 아래는 짝꿍 책상이라 맞아도 빗나감
+      items: ['pencil', 'rubber', 'plane', 'snack', 'ruler', 'milk', 'balloon', 'pencase', 'ball', 'lunchbox', 'slipper', 'textbook', 'bag'],
+      boss: { suit: '#22305a', tie: '#b03030', skin: '#f6d2b0', hair: 'student', hairColor: '#2a211c', glasses: false, young: true },
+      tattle: { teacher: 'classroom' },         // 들키면 이 맵의 선생님이 와서 잡아감
+      lines: {
+        head:        ['아! 뭐야?!', '악! 아파!'],
+        body:        ['아야!', '왜 때려!'],
+        heavy:       ['으악!', '어지러워...'],
+        finger:      ['너 지금 나한테 욕했냐?!', '와... 선생님한테 이른다?'],
+        begging:     ['그만해 제발...', '미안해, 내가 잘못했어...'],
+        idle:        ['너 숙제 했어?', '매점 갈래?', '나 좀 자게 둬.'],
+        nag:         ['야 나 숙제 좀 보여 줘.', '너 오늘 머리 왜 그래? ㅋㅋ', '매점 가서 빵 좀 사 와.', '아 너 진짜 못한다 ㅋㅋ',
+                      '너 어제 그거 봤냐? 아 못 봤구나 ㅋ', '선생님한테 너 떠들었다고 말한다?'],
+        hit3:        ['흑흑... 엄마한테 이를 거야...', '살려 줘...', '미안해... 진짜 미안해...'],
+        idle3:       ['나 전학 갈래...', '흑... 너무해...'],
+        warning:     ['응...?'],
+        suspicious:  ['방금 너지?!', '누가 던졌어?!'],
+        relieved:    ['...뭐지?'],
+        tattleFinger:['선생님!! 얘가 욕했어요!!'],   // 손가락 욕 하다 들켰을 때
+        tattleThrow: ['선생님!! 얘가 던졌어요!!'],   // 던지다 들켰을 때
+        tattleWater: ['선생님!! 얘가 물 뿌렸어요!!'], // 물총 쏘다 들켰을 때
+        wet:         ['아 차가워!', '야! 물 뿌리지 마!']
+      }
+    },
+    {
+      id: 'lecture', name: '대학 강의실', bossName: '교수님',
+      desc: '슬라이드 넘기며 강의 중인 교수님. 노트북 뒤에 숨어서 노려보세요.',
+      bossPos: { x: 600, y: 430, scale: 1.0 },  // 배경 이미지의 바닥선(약 385)에 맞춤, 슬라이드 글씨를 덜 가리게 오른쪽
+      coverLine: 0.51,                          // 강의실 책상 윗면 높이 비율
+      items: ['paper', 'pen', 'airpods', 'clicker', 'plane', 'report', 'kimbap', 'energy', 'tumbler', 'americano', 'majorbook', 'umbrella', 'laptop'],
+      caughtAction: 'paper',
+      paper: { title: '성적표', sub: '학번:                이름:', grade: 'F' },
+      caughtResult: 'F 학점 받았다...',
+      boss: { suit: '#5b5f66', tie: '#1f3a68', skin: '#efc39c', hair: 'perm', hairColor: '#a3a3a3', glasses: true },
+      lines: {
+        idle:        ['이 부분 시험에 나옵니다.', '출석 부르겠습니다.', '과제는 이번 주 금요일까지.'],
+        nag:         ['이건 기본이라 설명 안 합니다.', '과제 분량 두 배로 늘립니다.', '전자출결 오류는 결석 처리합니다.',
+                      '이 내용 기말에 다 나옵니다.', '질문은... 받지 않겠습니다.', '종강 전날 시험 봅니다.'],
+        idle3:       ['흑... 안식년 신청해야지...', '학점... 다 A 줄게...'],
+        warning:     ['음...?'],
+        suspicious:  ['방금 누구지?', '뒤에 학생, 뭐 하나?'],
+        relieved:    ['...흠, 계속하겠습니다.'],
+        finger:      ['자네 지금 뭐 하는 건가?!', '학점이 필요 없나 보군?!'],
+        caught:      ['자네, 이리 와 보게!!!'],
+        caughtPaper: ['자네는 F일세!!!', '재수강 확정!!!']
+      }
+    }
+  ],
+
+  // ---------------------------------------------------------
+  // 던지는 물건
+  //  force:  1=가벼움, 2=보통, 3=무거움(맞으면 크게 휘청)
+  //  points: 점수 모드에서 맞혔을 때 기본 점수 (머리는 1.5배)
+  //  size:   화면에 그려지는 크기(px)
+  // ---------------------------------------------------------
+  items: {
+    // --- 사무실 ---
+    paper:     { name: '종이뭉치',   force: 1, points: 80,  size: 34 },
+    pen:       { name: '볼펜',       force: 1, points: 80,  size: 36 },
+    postit:    { name: '포스트잇',   force: 1, points: 80,  size: 32 },
+    tape:      { name: '테이프',     force: 1, points: 90,  size: 36 },
+    stapler:   { name: '스테이플러', force: 2, points: 120, size: 44 },
+    mouse:     { name: '마우스',     force: 2, points: 120, size: 38 },
+    calculator:{ name: '계산기',     force: 2, points: 120, size: 44 },
+    coffee:    { name: '커피컵',     force: 2, points: 130, size: 44, splash: '#6b4226' },
+    cupnoodle: { name: '컵라면',     force: 2, points: 130, size: 46, splash: '#e8a33d' },
+    binder:    { name: '파일철',     force: 2, points: 130, size: 60 },
+    shoe:      { name: '구두',       force: 3, points: 150, size: 58 },
+    plant:     { name: '화분',       force: 3, points: 170, size: 70, splash: '#7a5230' },
+    keyboard:  { name: '키보드',     force: 3, points: 170, size: 96 },
+    // --- 교실 / 옆자리 ---
+    chalk:     { name: '분필',       force: 1, points: 80,  size: 30 },
+    plane:     { name: '종이비행기', force: 1, points: 90,  size: 46 },
+    triangle:  { name: '삼각자',     force: 1, points: 90,  size: 56 },
+    ruler:     { name: '30cm 자',    force: 1, points: 90,  size: 84 },
+    pencil:    { name: '연필',       force: 1, points: 80,  size: 40 },
+    rubber:    { name: '지우개',     force: 1, points: 80,  size: 30 },
+    snack:     { name: '과자봉지',   force: 1, points: 80,  size: 48 },
+    eraser:    { name: '칠판지우개', force: 2, points: 120, size: 46, splash: '#e8e8e8' },
+    balloon:   { name: '물풍선',     force: 2, points: 130, size: 42, splash: '#74c0fc' },
+    milk:      { name: '우유팩',     force: 2, points: 120, size: 36, splash: '#f8f9fa' },
+    rollbook:  { name: '출석부',     force: 2, points: 120, size: 56 },
+    pencase:   { name: '필통',       force: 2, points: 130, size: 52 },
+    ball:      { name: '배구공',     force: 2, points: 130, size: 58 },
+    lunchbox:  { name: '도시락',     force: 3, points: 150, size: 56 },
+    slipper:   { name: '실내화',     force: 3, points: 150, size: 56 },
+    textbook:  { name: '교과서',     force: 3, points: 160, size: 64 },
+    globe:     { name: '지구본',     force: 3, points: 170, size: 74 },
+    bag:       { name: '책가방',     force: 3, points: 160, size: 86 },
+    // --- 대학 강의실 ---
+    airpods:   { name: '무선이어폰', force: 1, points: 90,  size: 28 },
+    clicker:   { name: '발표 리모컨', force: 1, points: 80, size: 32 },
+    report:    { name: '레포트',     force: 1, points: 80,  size: 52 },
+    kimbap:    { name: '삼각김밥',   force: 1, points: 90,  size: 40 },
+    energy:    { name: '에너지드링크', force: 2, points: 120, size: 40, splash: '#c0eb75' },
+    tumbler:   { name: '텀블러',     force: 2, points: 120, size: 48 },
+    americano: { name: '아메리카노', force: 2, points: 130, size: 50, splash: '#3b1f0e' },
+    majorbook: { name: '전공책',     force: 3, points: 170, size: 72 },
+    umbrella:  { name: '우산',       force: 3, points: 160, size: 104 },
+    laptop:    { name: '노트북',     force: 3, points: 180, size: 96 }
+  },
+
+
+  // 점수 모드 규칙
+  score: {
+    fingerPerSec: 30,        // 손가락 욕: 들키지 않고 버틴 1초당 점수
+    waterPerHit: 6,          // 물총: 0.2초마다 맞을 때 점수 (오래 쏘면 상대가 눈치챔)
+    headBonus: 1.5,          // 머리 명중 배율
+    levelEvery: 15,          // 몇 초마다 난이도가 오르는지
+    workTime:    [5, 9],     // 처음에 상사가 뒤돌아 일하는 시간 (초, 최소~최대) → 클수록 덜 돌아봄
+    workTimeMin: [2.5, 4],   // 레벨이 올라도 이보다 짧아지지 않음
+    hitAlertChance: [0.3, 0.55, 0.8],  // 맞혔을 때 눈치챌 확률 [가벼움, 보통, 무거움]
+    missAlertChance: 0.2,    // 빗나가서 소리 났을 때 상사가 눈치챌 확률
+    punchPoints: 200,        // 주먹: 맞혔을 때 기본 점수 (가까이 가서 때리는 거라 점수가 큼)
+    punchAlertChance: 0.85   // 주먹: 맞혔을 때 눈치챌 확률 (거의 들킴)
+  },
+
+  // 배경 음악: 상사는 '반 마디'가 바뀌는 순간에만 돌아보기 시작함 → 음악을 들으면 타이밍을 알 수 있음
+  music: {
+    sneakyBpm: 112,          // 점수 모드 곡 빠르기 (1분에 몇 박자)
+    bpmPerLevel: 5,          // 레벨이 오를 때마다 빨라지는 정도
+    happyBpm: 132,           // 자유 모드 곡 빠르기
+    fillBeats: 2             // 돌아보기 몇 박자 전부터 "두구두구" 신호를 낼지
+  }
+};

@@ -1,0 +1,1374 @@
+// =============================================================
+//  상사 괴롭히기 - 게임 본체
+//  구성: 1.기본 도구  2.소리  3.그리기  4.게임 규칙  5.입력  6.화면(UI)  7.메인 루프
+// =============================================================
+(() => {
+'use strict';
+const CFG = window.GAME_CONFIG;
+const W = CFG.width, H = CFG.height;
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+const FONT = '"Black Han Sans", "Noto Sans KR", sans-serif';
+
+Assets.loadAll(CFG);
+
+// ---------------------------------------------------------
+// 1. 기본 도구
+// ---------------------------------------------------------
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const srand = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }; // 항상 같은 값이 나오는 난수 (배경 건물용)
+
+function rr(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); }
+function ell(c, x, y, rx, ry) { c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.fill(); }
+function circ(c, x, y, r) { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
+function star(c, x, y, r, color) {
+  c.fillStyle = color; c.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r * 0.45 : r;
+    c.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
+  }
+  c.closePath(); c.fill();
+}
+// 대사 고르기: 맵 전용 대사가 있으면 그걸, 없으면 공통 대사
+const line = kind => pick((S.map.lines && S.map.lines[kind]) || CFG.lines[kind]);
+
+// 화면 크기 맞추기 (선명하게 보이도록 기기 픽셀 비율 반영)
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const r = cv.getBoundingClientRect();
+  cv.width = Math.max(1, Math.round(r.width * dpr));
+  cv.height = Math.max(1, Math.round(r.height * dpr));
+}
+const resizeObs = new ResizeObserver(resize);
+resizeObs.observe(cv);
+
+// ---------------------------------------------------------
+// 2. 소리 (파일 없이 코드로 만든 효과음)
+// ---------------------------------------------------------
+const Snd = (() => {
+  let ac = null, muted = false;
+  function ensure() {
+    try {
+      if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+      if (ac.state === 'suspended') ac.resume();
+    } catch (e) { ac = null; }
+  }
+  function tone(freq, dur, type, vol, slide) {
+    if (!ac || muted) return;
+    const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slide) o.frequency.linearRampToValueAtTime(Math.max(30, freq + slide), t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+  }
+  function noise(dur, vol, freq) {
+    if (!ac || muted) return;
+    const n = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+    const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    s.buffer = buf; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = vol;
+    s.connect(f).connect(g).connect(ac.destination); s.start();
+  }
+  return {
+    ensure,
+    hit: force => { noise(0.12, 0.5, 700 + force * 200); tone(160 - force * 25, 0.15, 'sine', 0.35, -70); },
+    whoosh: () => noise(0.16, 0.18, 2600),
+    thud: () => noise(0.1, 0.25, 500),
+    alert: () => { tone(880, 0.09, 'square', 0.08); setTimeout(() => tone(660, 0.14, 'square', 0.08), 100); },
+    over: () => { tone(320, 0.6, 'sawtooth', 0.12, -220); },
+    coin: () => tone(1200, 0.06, 'triangle', 0.08, 300),
+    splash: () => noise(0.07, 0.1, 1800),
+    uhoh: () => { tone(500, 0.18, 'triangle', 0.12, 260); setTimeout(() => tone(760, 0.22, 'triangle', 0.12, 120), 170); },   // 띠용? (돌아보기 시작)
+    ctx: () => ac,
+    toggle() { muted = !muted; Music.setMuted(muted); return muted; }
+  };
+})();
+
+// ---------------------------------------------------------
+// 3. 그리기
+// ---------------------------------------------------------
+
+// ---- 3-1. 배경 (이미지가 있으면 이미지, 없으면 코드 그림) ----
+// scene: 코드 그림을 다른 맵과 같이 쓸 때 (교실 옆자리 → 교실 그림)
+function drawBackground(c, map) {
+  const img = Assets.get(`${map.id}/bg`);
+  if (img) { c.drawImage(img, 0, 0, W, H); return; }
+  const scene = map.scene || map.id;
+  if (scene === 'office') bgOffice(c);
+  else if (scene === 'lecture') bgLecture(c);
+  else bgClassroom(c);
+}
+
+function bgOffice(c) {
+  let g = c.createLinearGradient(0, 0, 0, 300);
+  g.addColorStop(0, '#e6ece9'); g.addColorStop(1, '#c8d2ce');
+  c.fillStyle = g; c.fillRect(0, 0, W, 300);
+  for (let i = 0; i < 3; i++) {                                   // 형광등
+    const x = 110 + i * 300;
+    c.fillStyle = 'rgba(255,255,235,.22)';
+    c.beginPath(); c.moveTo(x, 18); c.lineTo(x + 190, 18); c.lineTo(x + 240, 80); c.lineTo(x - 50, 80); c.fill();
+    c.fillStyle = '#fbfbf2'; rr(c, x, 6, 190, 12, 4);
+  }
+  const wx = 390, wy = 52, ww = 380, wh = 205;                    // 창문
+  c.fillStyle = '#8b989d'; rr(c, wx - 9, wy - 9, ww + 18, wh + 18, 4);
+  g = c.createLinearGradient(0, wy, 0, wy + wh);
+  g.addColorStop(0, '#94c9ea'); g.addColorStop(1, '#dcf0f8');
+  c.fillStyle = g; c.fillRect(wx, wy, ww, wh);
+  c.save(); c.beginPath(); c.rect(wx, wy, ww, wh); c.clip();
+  for (let i = 0; i < 10; i++) {
+    const bw = 30 + srand(i) * 26, bh = 60 + srand(i + 9) * 120, bx = wx - 8 + i * 40;
+    c.fillStyle = i % 2 ? '#7e95a5' : '#98adbb'; c.fillRect(bx, wy + wh - bh, bw, bh);
+    c.fillStyle = 'rgba(255,255,255,.35)';
+    for (let yy = wy + wh - bh + 8; yy < wy + wh - 6; yy += 14) for (let xx = bx + 5; xx < bx + bw - 6; xx += 10) c.fillRect(xx, yy, 5, 7);
+  }
+  c.restore();
+  c.fillStyle = 'rgba(238,240,238,.93)';                          // 블라인드
+  for (let y = wy; y < wy + wh * 0.4; y += 9) c.fillRect(wx, y, ww, 6);
+  c.fillStyle = '#8b989d'; c.fillRect(wx + ww / 2 - 3, wy, 6, wh);
+  c.fillStyle = '#fff'; circ(c, 200, 110, 30); c.strokeStyle = '#4b5557'; c.lineWidth = 4;   // 시계
+  c.beginPath(); c.arc(200, 110, 30, 0, Math.PI * 2); c.stroke();
+  c.lineWidth = 3; c.beginPath(); c.moveTo(200, 110); c.lineTo(200, 90); c.moveTo(200, 110); c.lineTo(214, 116); c.stroke();
+  c.fillStyle = '#9aa6a3'; c.fillRect(0, 294, W, 8);              // 걸레받이
+  g = c.createLinearGradient(0, 302, 0, H);
+  g.addColorStop(0, '#7f8e8f'); g.addColorStop(1, '#4f5b59');
+  c.fillStyle = g; c.fillRect(0, 302, W, H - 302);
+  c.strokeStyle = 'rgba(0,0,0,.08)'; c.lineWidth = 1;
+  for (let i = -7; i <= 7; i++) { c.beginPath(); c.moveTo(480 + i * 60, 302); c.lineTo(480 + i * 230, H); c.stroke(); }
+  farDesk(c, 20, 262, 3); farDesk(c, 800, 262, 2);
+  c.fillStyle = '#8a5a3c'; rr(c, 344, 262, 34, 40, 4);            // 화분
+  c.fillStyle = '#3f7d4e'; ell(c, 352, 238, 16, 30); ell(c, 372, 244, 14, 26); ell(c, 360, 226, 12, 24);
+}
+function farDesk(c, x, y, n) {
+  for (let i = 0; i < n; i++) {
+    const mx = x + 14 + i * 100;
+    c.fillStyle = '#2b3236'; rr(c, mx, y - 50, 72, 46, 4);
+    c.fillStyle = '#5fa3c9'; rr(c, mx + 4, y - 46, 64, 38, 2);
+    c.fillStyle = '#2b3236'; c.fillRect(mx + 32, y - 4, 8, 6);
+  }
+  c.fillStyle = '#bba78b'; c.fillRect(x, y, n * 100 + 10, 12);
+  c.fillStyle = '#8597a3'; c.fillRect(x, y + 12, n * 100 + 10, 34);
+}
+
+function bgClassroom(c) {
+  c.fillStyle = '#efe5cc'; c.fillRect(0, 0, W, 300);
+  c.fillStyle = '#d9cba6'; c.fillRect(0, 0, W, 16);
+  c.fillStyle = '#7a5434'; rr(c, 196, 62, 568, 196, 6);           // 칠판
+  const g = c.createLinearGradient(0, 70, 0, 250);
+  g.addColorStop(0, '#2f6049'); g.addColorStop(1, '#244b39');
+  c.fillStyle = g; c.fillRect(208, 74, 544, 172);
+  c.fillStyle = 'rgba(255,255,255,.55)'; c.font = `30px ${FONT}`; c.textAlign = 'left';
+  c.fillText('수학 p.52', 236, 116); c.fillText('x² + 3x - 4 = 0', 236, 160);
+  c.font = `24px ${FONT}`; c.fillText('오늘의 숙제: 문제집 3단원', 236, 206);
+  c.fillStyle = 'rgba(255,255,255,.25)'; c.fillRect(560, 100, 150, 3); c.fillRect(580, 130, 110, 3);
+  c.fillStyle = '#6a4a2f'; c.fillRect(204, 246, 552, 10);          // 분필 받침
+  c.fillStyle = '#fff'; c.fillRect(300, 241, 22, 5); c.fillStyle = '#f2c94c'; c.fillRect(330, 241, 18, 5);
+  c.fillStyle = '#c99c5c'; rr(c, 34, 86, 136, 132, 4);             // 게시판
+  [['#fff', 44, 96], ['#fde68a', 102, 104], ['#bfdbfe', 50, 150], ['#fff', 108, 156]].forEach(([col, x, y]) => {
+    c.fillStyle = col; c.fillRect(x, y, 50, 46); c.fillStyle = '#d33'; circ(c, x + 25, y + 4, 3);
+  });
+  c.fillStyle = '#fff'; circ(c, 850, 96, 28); c.strokeStyle = '#333'; c.lineWidth = 4;
+  c.beginPath(); c.arc(850, 96, 28, 0, Math.PI * 2); c.stroke();
+  c.lineWidth = 3; c.beginPath(); c.moveTo(850, 96); c.lineTo(850, 78); c.moveTo(850, 96); c.lineTo(838, 104); c.stroke();
+  c.fillStyle = '#8a6a48'; c.fillRect(0, 294, W, 8);
+  c.fillStyle = '#b98b5a'; c.fillRect(0, 302, W, H - 302);         // 나무 바닥
+  c.strokeStyle = 'rgba(80,50,20,.18)'; c.lineWidth = 2;
+  for (let y = 302; y < H; y += 26) { c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke(); }
+  c.fillStyle = '#8d6238'; c.fillRect(660, 268, 120, 16);          // 교탁
+  c.fillStyle = '#a2744a'; c.fillRect(668, 284, 104, 56);
+}
+
+function bgLecture(c) {
+  c.fillStyle = '#d8cfbf'; c.fillRect(0, 0, W, 320);
+  c.fillStyle = '#a47148'; c.fillRect(0, 214, W, 106);             // 나무 벽판
+  c.fillStyle = 'rgba(0,0,0,.12)'; for (let x = 40; x < W; x += 80) c.fillRect(x, 214, 2, 106);
+  c.fillStyle = '#3a3a3a'; c.fillRect(250, 18, 460, 8);              // 스크린
+  c.fillStyle = '#f8f9fa'; rr(c, 262, 26, 436, 200, 4);
+  c.fillStyle = '#1c7ed6'; c.fillRect(262, 26, 436, 36);
+  c.fillStyle = '#fff'; c.font = `22px ${FONT}`; c.textAlign = 'left'; c.fillText('경영학원론 · 7주차', 282, 52);
+  c.fillStyle = '#343a40'; c.font = `19px ${FONT}`;
+  c.fillText('• 수요와 공급의 법칙', 290, 100); c.fillText('• 기회비용 = 포기한 것 중 최선', 290, 136);
+  c.fillStyle = '#e03131'; c.fillText('※ 중간고사 범위!!', 290, 180);
+  c.fillStyle = '#2f9e44'; c.fillRect(60, 40, 76, 28);              // 비상구
+  c.fillStyle = '#fff'; c.font = `15px ${FONT}`; c.fillText('비상구', 75, 60);
+  const g = c.createLinearGradient(0, 320, 0, H);                    // 바닥
+  g.addColorStop(0, '#5c677d'); g.addColorStop(1, '#3d4556');
+  c.fillStyle = g; c.fillRect(0, 320, W, H - 320);
+  c.fillStyle = '#7f5539'; c.fillRect(0, 316, W, 10);
+  c.fillStyle = '#6f4518'; c.fillRect(740, 250, 110, 90);           // 교탁
+  c.fillStyle = '#8b5e34'; c.fillRect(732, 244, 126, 12);
+  c.strokeStyle = '#222'; c.lineWidth = 3; c.beginPath(); c.moveTo(770, 244); c.lineTo(760, 214); c.stroke();
+}
+
+// ---- 3-2. 엄폐물 (파티션 / 책 더미) ----
+function drawCover(c, map, y) {
+  const img = Assets.get(`${map.id}/cover`);
+  const mapId = map.scene || map.id;
+  if (img) {
+    // 원래 비율대로 그리고, coverLine(숨는 기준선) 위치를 y에 맞춤
+    const h = W * img.height / img.width, top = y - (map.coverLine ?? 0.08) * h;
+    if (top + h < H) {
+      // 그림 아래가 비면: 그림 아래쪽 띠(책상 서랍/다리 부분, 80~95%)를 늘려서 화면 끝까지 채움
+      const sy = img.height * 0.8, sh = img.height * 0.15;
+      c.fillStyle = '#1c1916'; c.fillRect(0, top + h * 0.8, W, H - top - h * 0.8);
+      c.drawImage(img, 0, sy, img.width, sh, 0, top + h * 0.8, W, H - top - h * 0.8);
+    }
+    c.drawImage(img, 0, top, W, h);
+    return;
+  }
+  if (mapId === 'office') {
+    c.fillStyle = '#62798a'; c.fillRect(0, y, W, H - y);
+    c.fillStyle = 'rgba(255,255,255,.05)';
+    for (let yy = y + 10; yy < H; yy += 12) for (let xx = (yy / 12 % 2) * 6; xx < W; xx += 12) c.fillRect(xx, yy, 3, 3);
+    c.fillStyle = '#4f6473'; c.fillRect(478, y, 5, H - y);
+    c.fillStyle = '#ccd4d8'; rr(c, -10, y - 10, W + 20, 16, 6);
+    c.fillStyle = '#fde047'; c.save(); c.translate(130, y + 40); c.rotate(-0.08); c.fillRect(0, 0, 54, 50); c.restore();
+    c.fillStyle = '#f9a8d4'; c.save(); c.translate(196, y + 34); c.rotate(0.06); c.fillRect(0, 0, 50, 48); c.restore();
+    c.fillStyle = '#333'; c.font = `14px ${FONT}`; c.textAlign = 'left';
+    c.save(); c.translate(136, y + 64); c.rotate(-0.08); c.fillText('퇴사 D-?', 0, 0); c.restore();
+  } else if (mapId === 'classroom') {
+    const books = [['#c0392b', 150, 34], ['#2e86de', 140, 30], ['#f1c40f', 156, 28], ['#27ae60', 136, 32]];
+    let by = y;
+    books.forEach(([col, w, h], i) => {                          // 책 더미
+      by -= h; c.fillStyle = col; rr(c, 70 + i * 6, by, w, h, 3);
+      c.fillStyle = 'rgba(255,255,255,.75)'; c.fillRect(70 + i * 6 + 6, by + h / 2 - 2, w - 24, 4);
+    });
+    c.fillStyle = '#c9925a'; c.fillRect(0, y, W, 26);              // 책상 윗면
+    c.fillStyle = '#a5713f'; c.fillRect(0, y + 26, W, H - y);
+    c.fillStyle = 'rgba(0,0,0,.12)'; c.fillRect(0, y + 26, W, 6);
+    c.fillStyle = '#7e57c2'; rr(c, 700, y - 22, 140, 24, 10);      // 필통
+  } else if (mapId === 'lecture') {
+    c.fillStyle = '#adb5bd'; rr(c, 90, y - 112, 196, 116, 8);       // 노트북 뒷면
+    c.fillStyle = '#ced4da'; circ(c, 188, y - 56, 13);
+    c.fillStyle = 'rgba(255,255,255,.75)';                         // 아이스 커피
+    c.beginPath(); c.moveTo(690, y - 74); c.lineTo(742, y - 74); c.lineTo(735, y); c.lineTo(697, y); c.fill();
+    c.fillStyle = '#3b1f0e'; c.beginPath(); c.moveTo(693, y - 56); c.lineTo(739, y - 56); c.lineTo(735, y - 2); c.lineTo(697, y - 2); c.fill();
+    c.fillStyle = '#2b8a3e'; c.fillRect(720, y - 100, 5, 30);
+    c.fillStyle = '#e9ecef'; c.fillRect(0, y, W, 22);               // 긴 강의실 책상
+    c.fillStyle = '#868e96'; c.fillRect(0, y + 22, W, H - y);
+    c.fillStyle = 'rgba(0,0,0,.15)'; c.fillRect(0, y + 22, W, 6);
+  }
+}
+
+// 상사 앞에 놓이는 물건 (교실 옆자리: 짝꿍 책상 → 하반신을 가림)
+function drawFrontProp(c, map) {
+  if (map.id !== 'seatmate') return;
+  c.fillStyle = '#d3a069'; c.beginPath(); c.moveTo(452, 372); c.lineTo(812, 372); c.lineTo(826, 392); c.lineTo(438, 392); c.fill();
+  c.fillStyle = '#a5713f'; c.fillRect(446, 392, 372, H - 392);
+  c.fillStyle = 'rgba(0,0,0,.12)'; c.fillRect(446, 392, 372, 6);
+  c.fillStyle = '#fff'; c.save(); c.translate(520, 366); c.rotate(-0.05); c.fillRect(0, 0, 90, 12); c.restore();   // 공책
+  c.fillStyle = '#f2c94c'; c.save(); c.translate(640, 368); c.rotate(0.2); c.fillRect(0, 0, 60, 5); c.restore();   // 연필
+}
+
+// ---- 3-3. 상사 그리기 ----
+// 기준: 발 중앙이 (0,0), 머리 꼭대기가 약 -270
+function drawBossProc(c, ch, facing, expr, t, state) {
+  const suit = ch.suit, skin = ch.skin;
+  const dark = 'rgba(0,0,0,.25)';
+  c.fillStyle = '#26262b'; rr(c, -42, -92, 36, 90, 8); rr(c, 6, -92, 36, 90, 8);   // 다리
+  c.fillStyle = '#141414'; ell(c, -24, -4, 26, 9); ell(c, 24, -4, 26, 9);          // 신발
+
+  // 팔 각도: 0이면 아래로 축 늘어짐
+  let la = 0.15, ra = -0.15;
+  if (facing === 'back' && state === 'working') ra = ch.young ? -0.7 + Math.sin(t * 9) * 0.12 : -2.5 + Math.sin(t * 7) * 0.18;   // 일하는 척(필기/판서/통화)
+  if (facing === 'front') {
+    if (expr === 'hurt') { la = 0.55; ra = -0.55; }
+    if (expr === 'dizzy') { la = 0.9 + Math.sin(t * 9) * 0.3; ra = -0.9 - Math.sin(t * 9) * 0.3; }
+    if (expr === 'shocked') { la = 2.6; ra = -2.6; }
+    if (expr === 'angry') { la = 0.35 + Math.sin(t * 20) * 0.08; ra = -0.35 - Math.sin(t * 20) * 0.08; }
+  }
+  const arm = (sx, a) => {
+    c.save(); c.translate(sx, -182); c.rotate(a);
+    c.fillStyle = suit; rr(c, -13, -4, 26, 92, 12);
+    c.fillStyle = skin; circ(c, 0, 94, 12);
+    c.restore();
+  };
+  if (state !== 'grab') { arm(-64, la); arm(64, ra); }   // 멱살 잡을 때 팔은 drawGrabber가 따로 그림
+
+  c.fillStyle = suit;                                              // 몸통
+  c.beginPath(); c.moveTo(-64, -190); c.quadraticCurveTo(0, -200, 64, -190);
+  c.lineTo(58, -86); c.lineTo(-58, -86); c.closePath(); c.fill();
+  if (facing !== 'back') {
+    c.fillStyle = '#f5f5f5'; c.beginPath(); c.moveTo(-20, -192); c.lineTo(20, -192); c.lineTo(0, -140); c.closePath(); c.fill();
+    c.fillStyle = ch.tie; c.beginPath(); c.moveTo(-6, -186); c.lineTo(6, -186); c.lineTo(10, -128); c.lineTo(0, -116); c.lineTo(-10, -128); c.closePath(); c.fill();
+    c.fillStyle = dark; c.fillRect(-2, -140, 4, 52);
+    c.fillStyle = '#d9d9d9'; circ(c, 0, -112, 3); circ(c, 0, -96, 3);
+  } else {
+    c.fillStyle = dark; c.fillRect(-2, -150, 4, 64);
+  }
+  c.fillStyle = skin; c.fillRect(-12, -200, 24, 14);              // 목
+
+  const hx = 0, hy = -224, R = 46;                                 // 머리
+  if (facing === 'back') {
+    c.fillStyle = skin; circ(c, -45, hy + 4, 9); circ(c, 45, hy + 4, 9); circ(c, hx, hy, R);
+    drawHair(c, ch, 'back', hx, hy, R);
+    return;
+  }
+  if (facing === 'turn') {                                         // 반쯤 돌아보는 중
+    c.fillStyle = skin; circ(c, -38, hy + 4, 9); circ(c, hx, hy, R);
+    drawHair(c, ch, 'turn', hx, hy, R);
+    c.fillStyle = '#222'; ell(c, 26, hy - 2, 4.5, 6);
+    c.strokeStyle = '#222'; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(16, hy - 18); c.lineTo(36, hy - 22); c.stroke();
+    c.beginPath(); c.moveTo(26, hy + 24); c.lineTo(38, hy + 22); c.stroke();
+    if (ch.glasses) { c.lineWidth = 2.5; c.beginPath(); c.arc(26, hy - 2, 12, 0, Math.PI * 2); c.stroke(); }
+    return;
+  }
+  c.fillStyle = skin; circ(c, -46, hy + 4, 9); circ(c, 46, hy + 4, 9); circ(c, hx, hy, R);
+  if (expr === 'angry') { c.fillStyle = 'rgba(230,40,30,.35)'; circ(c, hx, hy, R); }
+  drawHair(c, ch, 'front', hx, hy, R);
+  drawFace(c, expr, hx, hy, t);
+  if (ch.glasses) {
+    c.strokeStyle = '#1d1d1d'; c.lineWidth = 2.5;
+    c.beginPath(); c.arc(hx - 17, hy - 2, 13, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.arc(hx + 17, hy - 2, 13, 0, Math.PI * 2); c.stroke();
+    c.beginPath(); c.moveTo(hx - 4, hy - 2); c.lineTo(hx + 4, hy - 2); c.stroke();
+  }
+}
+
+function drawHair(c, ch, view, hx, hy, R) {
+  c.fillStyle = ch.hairColor;
+  if (ch.hair === 'bald') {
+    if (view === 'back') { c.beginPath(); c.arc(hx, hy, R, 0.15 * Math.PI, 0.85 * Math.PI); c.lineTo(hx - R * 0.95, hy - 4); c.quadraticCurveTo(hx, hy + 14, hx + R * 0.95, hy - 4); c.fill(); }
+    else { ell(c, hx - 40, hy - 10, 10, 16); ell(c, hx + 40, hy - 10, 10, 16); }
+    c.fillStyle = 'rgba(255,255,255,.45)'; ell(c, hx - 12, hy - 32, 12, 6);  // 반짝이는 정수리
+  } else if (ch.hair === 'neat') {
+    if (view === 'back') { c.beginPath(); c.arc(hx, hy, R + 2, Math.PI * 0.95, Math.PI * 2.05); c.lineTo(hx + R, hy + 18); c.quadraticCurveTo(hx, hy + 32, hx - R, hy + 18); c.closePath(); c.fill(); }
+    else { c.beginPath(); c.arc(hx, hy - 4, R + 2, Math.PI * 1.02, Math.PI * 1.98); c.quadraticCurveTo(hx + 10, hy - 26, hx - 30, hy - 20); c.closePath(); c.fill(); }
+  } else if (ch.hair === 'student') {                              // 짧은 학생 머리
+    if (view === 'back') { circ(c, hx, hy - 2, R + 1); }
+    else { c.beginPath(); c.arc(hx, hy - 4, R + 2, Math.PI * 1.0, Math.PI * 2.0); c.closePath(); c.fill(); }
+    for (let i = 0; i < 7; i++) {
+      const a = Math.PI * (1.1 + i * 0.13);
+      c.beginPath(); c.moveTo(hx + Math.cos(a) * (R - 4), hy - 4 + Math.sin(a) * (R - 4));
+      c.lineTo(hx + Math.cos(a + 0.07) * (R + 14), hy - 4 + Math.sin(a + 0.07) * (R + 14));
+      c.lineTo(hx + Math.cos(a + 0.16) * (R - 4), hy - 4 + Math.sin(a + 0.16) * (R - 4)); c.fill();
+    }
+  } else {
+    const n = view === 'back' ? 14 : 9, start = view === 'back' ? 0.85 : 1.0, end = view === 'back' ? 2.15 : 2.0;
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * (start + (end - start) * i / (n - 1));
+      circ(c, hx + Math.cos(a) * R * 0.92, hy - 4 + Math.sin(a) * R * 0.92, 14);
+    }
+    if (view === 'back') circ(c, hx, hy - 4, R * 0.8);
+  }
+}
+
+function drawFace(c, expr, hx, hy, t) {
+  const ex = 17, ey = hy - 2, my = hy + 24;
+  c.strokeStyle = '#222'; c.fillStyle = '#222'; c.lineWidth = 3; c.lineCap = 'round';
+  const brow = (x1, y1, x2, y2) => { c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
+  if (expr === 'normal') {
+    ell(c, hx - ex, ey, 4.5, 5.5); ell(c, hx + ex, ey, 4.5, 5.5);
+    brow(hx - 27, ey - 16, hx - 9, ey - 13); brow(hx + 9, ey - 13, hx + 27, ey - 16);
+    brow(hx - 10, my, hx + 10, my);
+  } else if (expr === 'hurt') {
+    brow(hx - 23, ey - 5, hx - 13, ey); brow(hx - 13, ey, hx - 23, ey + 5);     // > <
+    brow(hx + 23, ey - 5, hx + 13, ey); brow(hx + 13, ey, hx + 23, ey + 5);
+    brow(hx - 27, ey - 12, hx - 10, ey - 20); brow(hx + 10, ey - 20, hx + 27, ey - 12);
+    c.fillStyle = '#5a1a1a'; ell(c, hx, my + 2, 11, 9); c.fillStyle = '#e57373'; ell(c, hx, my + 7, 6, 3);
+    c.fillStyle = '#7cc7ff'; c.beginPath(); c.moveTo(hx + 40, hy - 34); c.quadraticCurveTo(hx + 48, hy - 20, hx + 40, hy - 16); c.quadraticCurveTo(hx + 32, hy - 20, hx + 40, hy - 34); c.fill();
+  } else if (expr === 'dizzy') {
+    [-ex, ex].forEach(dx => {                                      // 빙글빙글 눈
+      c.beginPath();
+      for (let a = 0; a < Math.PI * 5; a += 0.3) {
+        const r = a * 1.1, x = hx + dx + Math.cos(a + t * 8) * r, y = ey + Math.sin(a + t * 8) * r;
+        a === 0 ? c.moveTo(x, y) : c.lineTo(x, y);
+      }
+      c.lineWidth = 2; c.stroke();
+    });
+    c.lineWidth = 3; c.beginPath();
+    for (let x = -12; x <= 12; x += 3) c.lineTo(hx + x, my + Math.sin(x * 0.8 + t * 10) * 3);
+    c.stroke();
+  } else if (expr === 'shocked') {
+    c.fillStyle = '#fff'; circ(c, hx - ex, ey, 9); circ(c, hx + ex, ey, 9);
+    c.lineWidth = 2; c.beginPath(); c.arc(hx - ex, ey, 9, 0, 7); c.stroke(); c.beginPath(); c.arc(hx + ex, ey, 9, 0, 7); c.stroke();
+    c.fillStyle = '#222'; circ(c, hx - ex, ey, 3); circ(c, hx + ex, ey, 3);
+    c.lineWidth = 3; brow(hx - 28, ey - 22, hx - 10, ey - 25); brow(hx + 10, ey - 25, hx + 28, ey - 22);
+    c.fillStyle = '#5a1a1a'; ell(c, hx, my + 3, 8, 11);
+    c.fillStyle = 'rgba(120,190,255,.8)'; c.fillRect(hx - ex - 3, ey + 9, 6, 26); c.fillRect(hx + ex - 3, ey + 9, 6, 26);
+  } else if (expr === 'worried' || expr === 'cry') {                   // 멘탈 2단계(걱정) / 3단계(울음)
+    brow(hx - 27, ey - 12, hx - 9, ey - 19); brow(hx + 9, ey - 19, hx + 27, ey - 12);   // 八자 눈썹
+    if (expr === 'worried') {
+      ell(c, hx - ex, ey, 3.5, 4.5); ell(c, hx + ex, ey, 3.5, 4.5);
+      c.beginPath(); for (let x = -10; x <= 10; x += 2.5) c.lineTo(hx + x, my + (x / 2.5 % 2 ? 2 : -2)); c.stroke();
+      c.fillStyle = '#7cc7ff'; c.beginPath(); c.moveTo(hx + 40, hy - 34); c.quadraticCurveTo(hx + 48, hy - 20, hx + 40, hy - 16); c.quadraticCurveTo(hx + 32, hy - 20, hx + 40, hy - 34); c.fill();
+    } else {
+      c.beginPath(); c.arc(hx - ex, ey + 2, 6, Math.PI * 1.1, Math.PI * 1.9); c.stroke();
+      c.beginPath(); c.arc(hx + ex, ey + 2, 6, Math.PI * 1.1, Math.PI * 1.9); c.stroke();
+      c.fillStyle = '#5a1a1a'; ell(c, hx, my + 4, 12, 8 + Math.sin(t * 12) * 2);
+      c.fillStyle = 'rgba(120,190,255,.85)'; const tl = 22 + Math.sin(t * 6) * 6;
+      c.fillRect(hx - ex - 3, ey + 4, 6, tl); c.fillRect(hx + ex - 3, ey + 4, 6, tl);
+    }
+  } else if (expr === 'angry') {
+    ell(c, hx - ex, ey + 1, 5, 3.5); ell(c, hx + ex, ey + 1, 5, 3.5);
+    c.lineWidth = 5; brow(hx - 28, ey - 18, hx - 8, ey - 8); brow(hx + 8, ey - 8, hx + 28, ey - 18);
+    c.fillStyle = '#fff'; rr(c, hx - 14, my - 6, 28, 13, 3);
+    c.lineWidth = 2; c.strokeRect(hx - 14, my - 6, 28, 13); brow(hx - 14, my, hx + 14, my);
+    c.strokeStyle = '#d32f2f'; c.lineWidth = 3;                     // 이마 핏줄
+    brow(hx + 20, hy - 36, hx + 30, hy - 28); brow(hx + 30, hy - 36, hx + 20, hy - 28);
+  }
+  c.lineCap = 'butt';
+}
+
+// 상사 위치
+function bossGeom() { const p = S.map.bossPos; return { x: p.x, y: p.y, s: p.scale }; }
+
+// 클릭한 곳이 상사의 머리인지 몸인지 판정
+function hitPart(px, py) {
+  if (py > (S.map.hitMaxY || Infinity)) return null;              // 책상에 가려진 부분
+  const g = bossGeom(), lx = (px - g.x) / g.s, ly = (py - g.y) / g.s;
+  if (lx * lx + (ly + 224) * (ly + 224) <= 52 * 52) return 'head';
+  if (lx >= -72 && lx <= 72 && ly >= -198 && ly <= -2) return 'body';
+  return null;
+}
+
+// 가슴에 다는 명찰 (상사 기준 좌표: 발 중앙이 0,0)
+function drawNameTag(c, name) {
+  c.save(); c.translate(40, -160); c.rotate(-0.06);
+  c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(-27, -10, 56, 24);
+  c.fillStyle = '#fff'; c.fillRect(-28, -12, 56, 24);
+  c.fillStyle = '#1c7ed6'; c.fillRect(-28, -12, 56, 5);
+  c.strokeStyle = '#1b1b1b'; c.lineWidth = 1.5; c.strokeRect(-28, -12, 56, 24);
+  let size = 13; c.font = `${size}px ${FONT}`;
+  while (c.measureText(name).width > 50 && size > 6) { size -= 1; c.font = `${size}px ${FONT}`; }   // 긴 이름은 글자 축소
+  c.fillStyle = '#1b1b1b'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText(name, 0, 3); c.textBaseline = 'alphabetic';
+  c.restore();
+}
+
+function drawBoss(c) {
+  const b = S.boss, g = bossGeom();
+  c.fillStyle = 'rgba(0,0,0,.2)'; ell(c, g.x, g.y, 72 * g.s, 12 * g.s);   // 그림자
+  const ang = b.wobA * Math.sin(b.wobT * 16) * Math.exp(-b.wobT * 3.2);   // 휘청거림
+  c.save();
+  const stage = mentalStage();
+  c.translate(g.x + (stage === 3 ? Math.sin(S.t * 45) * 1.5 : 0), g.y); c.rotate(ang);   // 3단계: 덜덜 떪
+  c.scale(g.s, g.s * (1 + Math.sin(S.t * 2.2) * 0.008));
+  let expr = b.expr;                                                 // 멘탈이 떨어지면 평소 표정이 바뀜
+  if (b.facing === 'front' && expr === 'normal' && stage >= 2) expr = stage === 3 ? 'cry' : 'worried';
+  const pose = b.facing === 'back' ? 'back' : b.facing === 'turn' ? 'turn' : expr;
+  let img = Assets.get(`${S.map.id}/boss_${pose}`), overlay = false;
+  if (!img && (pose === 'worried' || pose === 'cry')) { img = Assets.get(`${S.map.id}/boss_normal`); overlay = !!img; }   // 전용 그림이 없으면 기본 그림 + 효과
+  if (img) c.drawImage(img, -94, -282, 188, 282);
+  else drawBossProc(c, S.map.boss, b.facing, expr, S.t, b.state);
+  if (overlay || (img && b.facing === 'front' && stage === 3 && !Assets.get(`${S.map.id}/boss_cry`))) drawMoodFx(c, stage);
+  if (b.facing === 'front') drawNameTag(c, targetName(S.map));        // 정면일 때만 명찰
+  S.marks.forEach(m => {                                           // 반창고 / 멍
+    c.globalAlpha = clamp(m.life / 2, 0, 1);
+    if (m.type === 'bandage') {
+      c.save(); c.translate(m.lx, m.ly); c.rotate(0.6);
+      c.fillStyle = '#f0c896'; rr(c, -14, -5, 28, 10, 4); c.rotate(-1.2); rr(c, -14, -5, 28, 10, 4);
+      c.restore();
+    } else { c.fillStyle = 'rgba(120,60,160,.55)'; ell(c, m.lx, m.ly, 11, 8); }
+    c.globalAlpha = 1;
+  });
+  if (b.starT > 0) for (let i = 0; i < 3; i++) {                    // 머리 위 별
+    const a = S.t * 5 + i * 2.1;
+    star(c, Math.cos(a) * 48, -282 + Math.sin(a) * 12, 10, '#ffd43b');
+  }
+  c.restore();
+}
+
+// 멘탈 단계 효과 (이미지 위에 덧그림): 2 = 식은땀 + 이마 그늘, 3 = 눈물 + 우울한 줄
+function drawMoodFx(c, stage) {
+  c.fillStyle = 'rgba(70,40,140,.22)';
+  for (let i = -3; i <= 3; i++) c.fillRect(i * 9 - 2, -268, 4, stage === 3 ? 34 : 20);
+  c.fillStyle = '#7cc7ff';
+  const drop = (x, y) => { c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + 8, y + 14, x, y + 18); c.quadraticCurveTo(x - 8, y + 14, x, y); c.fill(); };
+  drop(44, -262 + (S.t * 30) % 20);
+  if (stage === 3) {
+    drop(-46, -250 + (S.t * 24 + 9) % 20);
+    c.fillStyle = 'rgba(120,190,255,.85)'; const tl = 26 + Math.sin(S.t * 6) * 8;   // 주르륵
+    c.fillRect(-21, -222, 6, tl); c.fillRect(15, -222, 6, tl);
+  }
+}
+
+// ---- 3-4. 물건 / 손 ----
+function drawItem(c, id, x, y, size, rot) {
+  c.save(); c.translate(x, y); c.rotate(rot || 0);
+  const img = Assets.get(`items/${id}`);
+  if (img) { c.drawImage(img, -size / 2, -size / 2, size, size); c.restore(); return; }
+  const k = size / 40; c.scale(k, k);
+  if (id === 'paper') {
+    c.fillStyle = '#f7f7f2'; c.beginPath();
+    for (let i = 0; i < 11; i++) { const a = i / 11 * Math.PI * 2, r = 17 + (i % 3) * 3; c.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+    c.closePath(); c.fill(); c.strokeStyle = '#b5b5ad'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(-10, -6); c.lineTo(4, 2); c.lineTo(-2, 12); c.moveTo(8, -12); c.lineTo(2, -2); c.stroke();
+  } else if (id === 'stapler') {
+    c.fillStyle = '#333'; rr(c, -20, 4, 40, 10, 3);
+    c.fillStyle = '#c0392b'; rr(c, -20, -8, 38, 12, 5); c.fillStyle = '#888'; c.fillRect(14, 2, 6, 4);
+  } else if (id === 'coffee') {
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(-12, -14); c.lineTo(12, -14); c.lineTo(9, 18); c.lineTo(-9, 18); c.closePath(); c.fill();
+    c.fillStyle = '#8d5b3a'; c.fillRect(-12, -2, 23, 10);
+    c.fillStyle = '#3b3b3b'; rr(c, -14, -20, 28, 7, 3);
+  } else if (id === 'chalk') {
+    c.fillStyle = '#fbfbf8'; rr(c, -18, -5, 36, 10, 5); c.fillStyle = '#ddd'; c.fillRect(12, -5, 6, 10);
+  } else if (id === 'eraser') {
+    c.fillStyle = '#b07a43'; rr(c, -20, -10, 40, 12, 3); c.fillStyle = '#3c3c3c'; c.fillRect(-20, 2, 40, 9);
+    c.fillStyle = '#f2f2f2'; c.fillRect(-20, 9, 40, 3);
+  } else if (id === 'slipper') {
+    c.fillStyle = '#f2f2f2'; ell(c, 0, 0, 20, 11); c.fillStyle = '#3b82f6'; c.beginPath(); c.ellipse(-4, 0, 11, 11, 0, -Math.PI / 2, Math.PI / 2); c.fill();
+  } else if (id === 'pencil') {
+    c.fillStyle = '#f2c94c'; c.fillRect(-14, -4, 28, 8);
+    c.fillStyle = '#f4d7b0'; c.beginPath(); c.moveTo(14, -4); c.lineTo(22, 0); c.lineTo(14, 4); c.fill();
+    c.fillStyle = '#333'; c.beginPath(); c.moveTo(19, -1.5); c.lineTo(22, 0); c.lineTo(19, 1.5); c.fill();
+    c.fillStyle = '#bbb'; c.fillRect(-18, -4, 4, 8); c.fillStyle = '#f08ca0'; rr(c, -23, -4, 6, 8, 2);
+  } else if (id === 'rubber') {
+    c.fillStyle = '#fafafa'; rr(c, -16, -9, 32, 18, 3); c.fillStyle = '#2f6fdb'; c.fillRect(-4, -9, 20, 18);
+    c.fillStyle = '#fff'; c.font = `bold 8px ${FONT}`; c.textAlign = 'center'; c.fillText('MONO', 6, 3);
+  } else if (id === 'pencase') {
+    c.fillStyle = '#7e57c2'; rr(c, -20, -10, 40, 20, 9); c.fillStyle = '#5e35b1'; c.fillRect(-18, -2, 36, 3);
+    c.fillStyle = '#ddd'; rr(c, 12, -4, 6, 6, 2);
+  } else if (id === 'pen') {
+    c.fillStyle = '#1c4fd8'; rr(c, -18, -3.5, 32, 7, 3); c.fillStyle = '#ddd'; c.beginPath(); c.moveTo(14, -3); c.lineTo(21, 0); c.lineTo(14, 3); c.fill();
+    c.fillStyle = '#0f2f8a'; c.fillRect(-14, -6, 12, 3);
+  } else if (id === 'mouse') {
+    c.fillStyle = '#e9ecef'; ell(c, 0, 2, 13, 18); c.strokeStyle = '#868e96'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(0, -16); c.lineTo(0, -2); c.moveTo(-13, -2); c.lineTo(13, -2); c.stroke();
+    c.fillStyle = '#495057'; rr(c, -2, -12, 4, 7, 2); c.strokeStyle = '#495057'; c.beginPath(); c.moveTo(0, -16); c.quadraticCurveTo(4, -24, 10, -22); c.stroke();
+  } else if (id === 'keyboard') {
+    c.fillStyle = '#343a40'; rr(c, -24, -9, 48, 18, 3); c.fillStyle = '#868e96';
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 8; k++) c.fillRect(-22 + k * 5.6, -7 + r * 5, 4.4, 3.6);
+  } else if (id === 'plane') {
+    c.fillStyle = '#fff'; c.beginPath(); c.moveTo(20, 0); c.lineTo(-18, -12); c.lineTo(-10, 0); c.closePath(); c.fill();
+    c.fillStyle = '#dee2e6'; c.beginPath(); c.moveTo(20, 0); c.lineTo(-18, 12); c.lineTo(-10, 0); c.closePath(); c.fill();
+    c.strokeStyle = '#adb5bd'; c.lineWidth = 1; c.beginPath(); c.moveTo(20, 0); c.lineTo(-10, 0); c.stroke();
+  } else if (id === 'balloon') {
+    c.fillStyle = '#4dabf7'; ell(c, 0, -2, 15, 17); c.fillStyle = 'rgba(255,255,255,.55)'; ell(c, -5, -8, 4, 6);
+    c.fillStyle = '#1c7ed6'; c.beginPath(); c.moveTo(-3, 15); c.lineTo(3, 15); c.lineTo(0, 19); c.fill();
+  } else if (id === 'textbook') {
+    c.fillStyle = '#e8590c'; rr(c, -18, -14, 36, 28, 3); c.fillStyle = '#fff'; c.fillRect(14, -12, 4, 24);
+    c.fillStyle = '#fff'; c.font = `bold 9px ${FONT}`; c.textAlign = 'center'; c.fillText('수학', -2, 3);
+  } else if (id === 'milk') {
+    c.fillStyle = '#fff'; c.fillRect(-11, -8, 22, 24); c.fillStyle = '#e9ecef'; c.beginPath(); c.moveTo(-11, -8); c.lineTo(0, -18); c.lineTo(11, -8); c.fill();
+    c.fillStyle = '#4dabf7'; c.fillRect(-11, 2, 22, 8); c.fillStyle = '#fff'; c.font = `bold 7px ${FONT}`; c.textAlign = 'center'; c.fillText('우유', 0, 9);
+  } else if (!drawItemMore(c, id) && (id === 'fist' || id === 'finger' || id === 'watergun')) {
+    drawHandShape(c, id, 0, 4, Assets.get(`hands/${id}`) ? 0.22 : 0.36);   // 이미지는 여백이 있어서 작게
+  }
+  c.restore();
+}
+
+// 추가 물건들 (코드 그림, 40x40 기준). 그렸으면 true
+function drawItemMore(c, id) {
+  const poly = (pts, col) => { c.fillStyle = col; c.beginPath(); pts.forEach(([x, y]) => c.lineTo(x, y)); c.closePath(); c.fill(); };
+  const txt = (t, x, y, px, col) => { c.fillStyle = col; c.font = `bold ${px}px ${FONT}`; c.textAlign = 'center'; c.fillText(t, x, y); };
+  switch (id) {
+    case 'postit': c.save(); c.rotate(0.15); c.fillStyle = '#fab005'; rr(c, -16, -16, 32, 32, 2); c.restore();
+      c.fillStyle = '#ffe066'; rr(c, -16, -16, 32, 32, 2); c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(-10, -6, 20, 2); c.fillRect(-10, 0, 14, 2); break;
+    case 'binder': c.fillStyle = '#1971c2'; rr(c, -14, -19, 28, 38, 3); c.fillStyle = '#0b4f8a'; c.fillRect(-14, -19, 7, 38);
+      c.fillStyle = '#fff'; c.fillRect(-3, -12, 14, 10); circ(c, -10.5, 8, 2.5); break;
+    case 'calculator': c.fillStyle = '#495057'; rr(c, -13, -18, 26, 36, 4); c.fillStyle = '#b2f2bb'; c.fillRect(-9, -14, 18, 8);
+      c.fillStyle = '#dee2e6'; for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) c.fillRect(-9 + k * 6.5, -3 + r * 5, 5, 3.6); break;
+    case 'cupnoodle': poly([[-14, -12], [14, -12], [11, 18], [-11, 18]], '#fff'); c.fillStyle = '#e03131'; c.fillRect(-13, -4, 26, 11);
+      c.fillStyle = '#e9ecef'; ell(c, 0, -13, 15, 4); txt('라면', 0, 4, 7, '#fff'); break;
+    case 'tape': c.fillStyle = '#ced4da'; circ(c, 0, 0, 17); c.fillStyle = '#f8f9fa'; circ(c, 0, 0, 8);
+      c.fillStyle = 'rgba(220,235,255,.95)'; c.fillRect(12, -3, 10, 7); break;
+    case 'plant': c.fillStyle = '#2f9e44'; ell(c, -7, -8, 7, 12); ell(c, 7, -10, 7, 12); ell(c, 0, -15, 6, 11);
+      poly([[-12, 2], [12, 2], [9, 19], [-9, 19]], '#c2703d'); c.fillStyle = '#a0522d'; c.fillRect(-13, 0, 26, 5); break;
+    case 'shoe': c.fillStyle = '#212529'; c.beginPath(); c.moveTo(-20, 8); c.lineTo(-18, -6); c.quadraticCurveTo(-8, -10, 0, -4);
+      c.quadraticCurveTo(14, 0, 20, 6); c.lineTo(20, 10); c.lineTo(-20, 10); c.fill(); c.fillStyle = '#495057'; c.fillRect(-20, 9, 40, 3);
+      c.fillStyle = 'rgba(255,255,255,.3)'; ell(c, 8, 1, 5, 2); break;
+    case 'ruler': c.rotate(-0.5); c.fillStyle = '#ffd43b'; rr(c, -22, -5, 44, 10, 1); c.fillStyle = '#5c4813';
+      for (let i = -20; i <= 20; i += 4) c.fillRect(i, -5, 1, i % 8 === 0 ? 5 : 3); break;
+    case 'ball': c.fillStyle = '#fff'; circ(c, 0, 0, 17); c.lineWidth = 3; c.strokeStyle = '#1c7ed6';
+      c.beginPath(); c.arc(-14, -10, 18, -0.2, 1.2); c.stroke(); c.strokeStyle = '#fcc419'; c.beginPath(); c.arc(14, -6, 18, 1.9, 3.3); c.stroke();
+      c.strokeStyle = '#333'; c.lineWidth = 1.5; c.beginPath(); c.arc(0, 0, 17, 0, 7); c.stroke(); break;
+    case 'lunchbox': c.fillStyle = '#74c0fc'; rr(c, -18, -8, 36, 22, 4); c.fillStyle = '#339af0'; rr(c, -19, -12, 38, 8, 3);
+      c.fillStyle = '#fff'; c.fillRect(-5, -15, 10, 5); break;
+    case 'globe': c.fillStyle = '#8d6e63'; c.fillRect(-2, 10, 4, 6); c.fillRect(-10, 16, 20, 3); c.fillStyle = '#4dabf7'; circ(c, 0, -3, 14);
+      c.fillStyle = '#51cf66'; ell(c, -5, -7, 5, 4); ell(c, 5, 1, 4, 5); c.strokeStyle = '#adb5bd'; c.lineWidth = 2;
+      c.beginPath(); c.arc(0, -3, 17, -1.9, 1.4); c.stroke(); break;
+    case 'rollbook': c.fillStyle = '#2b8a3e'; rr(c, -15, -19, 30, 38, 2); c.fillStyle = '#fff'; c.fillRect(-10, -12, 20, 10); txt('출석부', 0, -4, 6, '#2b8a3e'); break;
+    case 'triangle': poly([[-18, 17], [18, 17], [-18, -19]], 'rgba(116,192,252,.85)'); poly([[-12, 11], [2, 11], [-12, -3]], 'rgba(255,255,255,.6)');
+      c.fillStyle = '#1c7ed6'; for (let i = -16; i < 16; i += 4) c.fillRect(i, 14, 1, 3); break;
+    case 'bag': c.strokeStyle = '#364fc7'; c.lineWidth = 4; c.beginPath(); c.arc(0, -12, 8, Math.PI, 0); c.stroke();
+      c.fillStyle = '#364fc7'; rr(c, -16, -12, 32, 30, 8); c.fillStyle = '#4c6ef5'; rr(c, -12, 0, 24, 14, 4); break;
+    case 'snack': poly([[-14, -18], [14, -18], [16, 18], [-16, 18]], '#f03e3e'); c.fillStyle = '#ffd43b'; circ(c, 0, 0, 9); txt('과자', 0, 3, 7, '#c92a2a'); break;
+    case 'americano': poly([[-12, -12], [12, -12], [9, 18], [-9, 18]], 'rgba(255,255,255,.7)'); poly([[-11, -6], [11, -6], [9, 17], [-9, 17]], '#3b1f0e');
+      c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(-6, -4, 6, 6); c.fillRect(2, 3, 6, 6); c.fillStyle = 'rgba(255,255,255,.85)'; ell(c, 0, -13, 13, 3);
+      c.fillStyle = '#2b8a3e'; c.fillRect(3, -22, 3, 10); break;
+    case 'tumbler': c.fillStyle = '#868e96'; rr(c, -10, -16, 20, 34, 5); c.fillStyle = '#212529'; rr(c, -11, -20, 22, 7, 3);
+      c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(-6, -10, 3, 22); break;
+    case 'majorbook': c.fillStyle = '#5f3dc4'; rr(c, -17, -19, 34, 38, 2); c.fillStyle = '#f8f9fa'; c.fillRect(13, -17, 4, 34);
+      c.fillStyle = '#ffd43b'; c.fillRect(-13, -10, 22, 3); txt('전공', -2, 7, 8, '#fff'); break;
+    case 'laptop': c.fillStyle = '#adb5bd'; rr(c, -18, -16, 36, 25, 3); c.fillStyle = '#1c7ed6'; c.fillRect(-15, -13, 30, 19);
+      poly([[-18, 9], [18, 9], [22, 15], [-22, 15]], '#ced4da'); break;
+    case 'airpods': c.fillStyle = '#f8f9fa'; rr(c, -13, -11, 26, 22, 10); c.strokeStyle = '#adb5bd'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(-13, -3); c.lineTo(13, -3); c.stroke(); c.fillStyle = '#adb5bd'; circ(c, 0, 4, 1.6); break;
+    case 'clicker': c.fillStyle = '#343a40'; rr(c, -6, -18, 12, 36, 6); c.fillStyle = '#e03131'; circ(c, 0, -10, 3);
+      c.fillStyle = '#868e96'; rr(c, -3, -3, 6, 5, 2); rr(c, -3, 5, 6, 5, 2); break;
+    case 'energy': c.fillStyle = '#212529'; c.fillRect(-9, -15, 18, 32); poly([[3, -10], [-5, 2], [0, 2], [-3, 12], [6, -2], [1, -2]], '#94d82d');
+      c.fillStyle = '#ced4da'; ell(c, 0, -15, 9, 3); break;
+    case 'kimbap': poly([[0, -17], [18, 15], [-18, 15]], '#f8f9fa'); c.fillStyle = '#212529'; c.fillRect(-8, 2, 16, 13);
+      c.fillStyle = '#e03131'; c.fillRect(-18, 11, 36, 4); break;
+    case 'report': c.fillStyle = '#dee2e6'; c.fillRect(-11, -15, 28, 36); c.fillStyle = '#fff'; c.fillRect(-14, -18, 28, 36);
+      c.fillStyle = '#adb5bd'; for (let y = -4; y < 14; y += 5) c.fillRect(-10, y, 20, 1.5); c.fillStyle = '#495057'; c.fillRect(-12, -21, 4, 8);
+      txt('REPORT', 0, -9, 5, '#1c7ed6'); break;
+    case 'umbrella': c.rotate(-0.6); c.fillStyle = '#495057'; c.fillRect(-20, -1, 40, 2);
+      poly([[-12, 0], [0, -6], [16, -1], [16, 1], [0, 6]], '#e64980'); c.strokeStyle = '#495057'; c.lineWidth = 3;
+      c.beginPath(); c.arc(-20, 5, 5, -Math.PI / 2, Math.PI / 2, true); c.stroke(); break;
+    default: return false;
+  }
+  return true;
+}
+
+// 플레이어의 손 (중앙 좌표 x,y 기준)
+function drawHandShape(c, kind, x, y, s) {
+  const img = Assets.get(`hands/${kind}`);
+  c.save(); c.translate(x, y); c.scale(s, s);
+  if (img) { c.drawImage(img, -110, -110, 220, 220); c.restore(); return; }
+  const skin = '#f2c9a3', line = 'rgba(120,70,40,.5)';
+  c.fillStyle = '#4a6fa5'; rr(c, -40, 46, 80, 140, 16);             // 소매
+  c.fillStyle = skin;
+  if (kind === 'fist') {
+    rr(c, -46, -30, 92, 80, 26);
+    c.strokeStyle = line; c.lineWidth = 3;
+    for (let i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(i * 22, -28); c.lineTo(i * 22, -6); c.stroke(); }
+    c.fillStyle = '#e9b88c'; rr(c, -50, 0, 40, 22, 11);
+  } else if (kind === 'finger') {
+    rr(c, -40, -10, 80, 64, 22);
+    rr(c, -11, -92, 22, 92, 11);                                      // 가운뎃손가락
+    c.fillStyle = '#e9b88c'; rr(c, -38, -24, 22, 30, 10); rr(c, 16, -24, 22, 30, 10);
+    c.fillStyle = skin; rr(c, -44, 10, 44, 20, 10);
+    c.fillStyle = '#f7e1cf'; rr(c, -6, -88, 12, 12, 5);
+  } else if (kind === 'watergun') {                                 // 물총 쥔 손
+    c.fillStyle = '#ff922b'; rr(c, -70, -58, 110, 34, 14);           // 몸통
+    c.fillStyle = '#e8590c'; rr(c, -96, -50, 30, 14, 5);             // 총구
+    c.fillStyle = 'rgba(116,192,252,.85)'; rr(c, -30, -100, 52, 46, 18);   // 물탱크
+    c.fillStyle = 'rgba(255,255,255,.5)'; rr(c, -22, -94, 12, 30, 6);
+    c.fillStyle = '#ff922b'; c.fillRect(-10, -26, 26, 40);           // 손잡이
+    c.fillStyle = skin; rr(c, -40, -12, 80, 66, 24);
+  } else {                                                          // 물건 쥔 손
+    rr(c, -40, -12, 80, 66, 24);
+  }
+  c.restore();
+}
+
+// ---------------------------------------------------------
+// 4. 게임 규칙
+// ---------------------------------------------------------
+const S = {
+  screen: 'title', mode: 'free', map: CFG.maps[0],
+  tools: [], tool: 0,
+  mx: W / 2, my: H / 2, down: false,
+  standing: false, standAmt: 1,      // 점수 모드: 일어선 정도 (0=숨음, 1=완전히 일어남)
+  fingerHeld: false, fingerCd: 0, fingerBank: 0,
+  sprayTick: 0, sprayBank: 0, sprayCounted: false,   // 물총
+  boss: null, proj: [], parts: [], floats: [], marks: [], punchFx: null,
+  score: 0, best: 0, playTime: 0, t: 0, paused: false, hits: 0, lastHitAt: 0,
+  combo: 0, lastPunch: -9, shake: 0, overTimer: 0,
+  beat: 0, bpm: 120                  // 음악 박자 시계 (박자 단위로 흐르는 시간)
+};
+
+function newBoss() {
+  return { state: 'free', timer: 0, facing: 'front', expr: 'normal', exprT: 0, wobA: 0, wobT: 9,
+           say: null, pain: 0, caughtT: 0, wet: 0, suspicious: false, sayCd: 3, starT: 0 };
+}
+function say(text, dur) { S.boss.say = { text, t: dur || 1.3 }; }
+function floatText(text, x, y, color) { S.floats.push({ text, x, y, life: 1, color: color || '#ffd43b' }); }
+function curTool() { return S.tools[S.tool]; }
+// 멘탈 단계 (자유 모드만): 1 = 멀쩡, 2 = 60% 이하, 3 = 30% 이하
+function mentalStage() {
+  if (S.mode !== 'free' || !S.boss) return 1;
+  const m = 100 - S.boss.pain;
+  return m > 60 ? 1 : m > 30 ? 2 : 3;
+}
+
+// ---- 상대 이름 (직접 입력, 브라우저에 저장) ----
+function nameKey(map) { return `bossgame.name.${map.id}`; }
+function targetName(map) {
+  let n = '';
+  try { n = localStorage.getItem(nameKey(map)) || ''; } catch (e) { n = ''; }
+  return n.trim() || map.bossName;
+}
+function saveName(map, n) { try { localStorage.setItem(nameKey(map), n.trim()); } catch (e) { /* 저장 불가 */ } }
+// 받침 있으면 a(이), 없으면 b(가)
+function josa(word, a, b) {
+  const code = word.charCodeAt(word.length - 1) - 0xAC00;
+  if (code < 0 || code > 11171) return `${a}(${b})`;            // 한글이 아니면 둘 다 표시
+  return code % 28 ? a : b;
+}
+const isItem = id => !!CFG.items[id];
+
+// ---- 점수 모드: 상사의 행동 순서 ----
+// working(뒤돌아 일함) → warning(돌아보려 함) → looking(쳐다봄) → working ...
+// 맞으면: alerted(잠깐 뒤 돌아봄 예약) → warning → looking(오래, 화난 얼굴)
+function level() { return Math.min(8, Math.floor(S.playTime / CFG.score.levelEvery)); }
+function bpmNow() { return S.mode === 'score' ? CFG.music.sneakyBpm + level() * CFG.music.bpmPerLevel : CFG.music.happyBpm; }
+const beatSec = () => 60 / S.bpm;                                   // 한 박자의 길이(초)
+function toWorking(first) {
+  const b = S.boss, L = level();
+  if (b.suspicious && !first) say(line('relieved'), 1.4);
+  b.suspicious = false; b.state = 'working'; b.expr = 'normal';
+  S.bpm = bpmNow();                                                 // 레벨이 오르면 음악도 빨라짐
+  const sc = CFG.score;                                             // 레벨마다 10%씩 짧아짐
+  const dur = rand(Math.max(sc.workTimeMin[0], sc.workTime[0] * (1 - L * 0.1)),
+                   Math.max(sc.workTimeMin[1], sc.workTime[1] * (1 - L * 0.1)));
+  // 반 마디(2박자)가 바뀌는 순간에 맞춰 돌아보기 시작 → 음악 박자로 타이밍을 알 수 있음
+  const endBeat = Math.ceil((S.beat + dur / beatSec()) / 2) * 2;
+  b.timer = (endBeat - S.beat) * beatSec();
+}
+function toWarning() {
+  const b = S.boss;
+  b.state = 'warning';
+  const L = level();
+  b.timer = b.suspicious ? 0.3 : (L < 3 ? 2 : L < 6 ? 1.5 : 1) * beatSec();   // 돌아보는 데 걸리는 박자 수
+  if (!b.suspicious) say(line('warning'), 0.9);
+  Snd.uhoh();
+}
+function toLooking() {
+  const b = S.boss;
+  b.state = 'looking';
+  b.timer = b.suspicious ? 2.0 : pick([2, 3, 4]) * beatSec();
+  b.expr = b.suspicious ? 'angry' : 'normal';
+  if (b.suspicious) say(line('suspicious'), 1.6);
+  Snd.alert();
+}
+function toAlerted(delay) {
+  const b = S.boss;
+  b.suspicious = true;
+  if (b.state === 'working') { b.state = 'alerted'; b.timer = delay; }
+}
+// ---- 들켰을 때: 다가와서 멱살 잡기 ----
+// S.grab = 다가오는 사람 정보
+//  - 일반 맵: 상사 본인이 다가옴 (start 0초)
+//  - 짝꿍 맵: 짝꿍이 선생님한테 이르고(1.5초) → 선생님이 옆에서 다가옴
+const GRAB_WALK = 1.3, GRAB_HOLD = 1.5;   // 다가오는 시간, 멱살 잡고 있는 시간
+function caught() {
+  const b = S.boss, tattle = S.map.tattle;
+  b.state = 'caught'; b.caughtT = 0; b.facing = 'front'; b.expr = 'angry';
+  S.standing = false; S.down = false; S.shake = 10;
+  if (tattle) {
+    const tm = CFG.maps.find(m => m.id === tattle.teacher);
+    const tool = curTool();
+    say(line(tool === 'finger' ? 'tattleFinger' : tool === 'watergun' ? 'tattleWater' : 'tattleThrow'), 1.6);
+    S.grab = { self: false, ch: tm.boss, imgMap: tm.id, lines: tm.lines, name: targetName(tm), action: tm.caughtAction || 'grab',
+               paper: tm.paper, result: tm.caughtResult,
+               from: { x: -80, y: 380, s: 1.0 }, start: 1.5, say: null };
+    Snd.alert();
+  } else {
+    b.say = null;
+    const p = S.map.bossPos;
+    S.grab = { self: true, ch: S.map.boss, imgMap: S.map.id, lines: S.map.lines, name: targetName(S.map), action: S.map.caughtAction || 'grab',
+               paper: S.map.paper, result: S.map.caughtResult,
+               from: { x: p.x, y: p.y, s: p.scale }, start: 0, say: null };
+  }
+}
+function grabTime() { return S.boss.caughtT - S.grab.start; }   // 다가오기 시작한 뒤 지난 시간
+
+function addScore(n, x, y) { S.score += n; floatText('+' + n, x, y); Snd.coin(); }
+
+// ---- 맞았을 때 반응 (두 모드 공통) ----
+function reactHit(part, force, x, y) {
+  const b = S.boss, heavy = force >= 3;
+  b.wobA = (heavy ? 0.24 : 0.07 + force * 0.03) * (Math.random() < 0.5 ? -1 : 1); b.wobT = 0;
+  if (heavy) b.starT = 1.6;
+  let kind = heavy ? 'heavy' : part;
+  if (S.mode === 'free') {
+    b.pain = Math.min(100, b.pain + (heavy ? 14 : part === 'head' ? 10 : 7));
+    const st = mentalStage();                                         // 멘탈이 낮을수록 애원하는 대사
+    if (st === 3 && Math.random() < 0.7) kind = 'hit3';
+    else if (st === 2 && Math.random() < 0.5) kind = 'hit2';
+    b.expr = heavy ? 'dizzy' : 'hurt'; b.exprT = heavy ? 1.6 : 0.9;
+  }
+  say(line(kind), 1.1);
+  const g = bossGeom();
+  if (Math.random() < 0.6) {
+    S.marks.push({ lx: (x - g.x) / g.s, ly: (y - g.y) / g.s, type: part === 'head' ? 'bandage' : 'bruise', life: 14 });
+    if (S.marks.length > 10) S.marks.shift();
+  }
+  for (let i = 0; i < (heavy ? 14 : 8); i++) {
+    const a = rand(0, Math.PI * 2), sp = rand(120, 320);
+    S.parts.push({ type: 'star', x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 0, life: 0.5, max: 0.5, size: rand(5, 9), color: pick(['#ffd43b', '#fff', '#ff6b6b']) });
+  }
+  S.hits++; S.lastHitAt = S.t; S.shake = heavy ? 7 : 3;
+  Snd.hit(force);
+}
+
+// ---- 자유 모드: 주먹 ----
+function punch(x, y) {
+  const part = hitPart(x, y);
+  S.punchFx = { x, y, t: 0 };
+  if (!part) { Snd.whoosh(); return; }
+  S.combo = S.t - S.lastPunch < 0.6 ? S.combo + 1 : 1;              // 빠르게 3연타하면 휘청
+  S.lastPunch = S.t;
+  if (S.mode === 'score') {                                          // 점수 모드: 일어나서 몰래 한 대 (점수 크지만 거의 들킴)
+    reactHit(part, 2, x, y);
+    addScore(Math.round(CFG.score.punchPoints * (part === 'head' ? CFG.score.headBonus : 1) * (1 + level() * 0.1)), x, y - 30);
+    if (part === 'head') floatText('헤드샷!', x, y - 64, '#ff8787');
+    if (Math.random() < CFG.score.punchAlertChance) toAlerted(rand(0.5, 0.8));
+    return;
+  }
+  reactHit(part, S.combo >= 3 ? 3 : 2, x, y);
+  if (S.combo >= 3) S.combo = 0;
+}
+
+// ---- 손가락 욕 ----
+function fingerReact() {
+  const b = S.boss;
+  b.expr = 'shocked'; b.exprT = 1.6; b.pain = Math.min(100, b.pain + 5);
+  say(line('finger'), 1.4);
+}
+
+// ---- 물총 ----
+function nozzle() {                                                  // 물총 총구 위치 (이미지와 코드 그림이 다름)
+  const lift = (1 - S.standAmt) * 240, o = Assets.get('hands/watergun') ? [-86, -94] : [-96, -43];
+  return { x: 770 + o[0] * 1.1, y: 470 + lift + o[1] * 1.1 };
+}
+function sprayHit(x, y) {
+  const b = S.boss;
+  for (let i = 0; i < 4; i++) S.parts.push({ type: 'dot', x, y, vx: rand(-60, 60), vy: rand(-40, 60), g: 600, life: 0.5, max: 0.5, size: rand(2, 4), color: '#a5d8ff' });
+  if (!b.say) say(line('wet'), 0.9);
+  b.wobA = 0.03 * (Math.random() < 0.5 ? -1 : 1); b.wobT = 0;
+  if (!S.sprayCounted) { S.sprayCounted = true; S.hits++; }
+  S.lastHitAt = S.t; Snd.splash();
+  if (S.mode === 'free') {
+    b.expr = 'hurt'; b.exprT = 0.5; b.pain = Math.min(100, b.pain + 2);
+  } else {
+    S.sprayBank += CFG.score.waterPerHit * (1 + level() * 0.1);
+    if (S.sprayBank >= 24) { const v = Math.floor(S.sprayBank); S.sprayBank -= v; addScore(v, x, y - 30); }
+    b.wet += 0.2;                                                    // 1초 넘게 계속 맞으면 눈치챔
+    if (b.wet >= 1) { b.wet = 0; toAlerted(0.5); }
+  }
+}
+
+// ---- 던지기 ----
+function throwItem(id, tx, ty) {
+  S.proj.push({ id, it: CFG.items[id], sx: 800, sy: H + 30, tx, ty, p: 0, dur: 0.42, rot: 0,
+                spin: rand(8, 14) * (Math.random() < 0.5 ? -1 : 1) });
+  Snd.whoosh();
+}
+function resolveThrow(p) {
+  const b = S.boss;
+  const part = b.state !== 'caught' ? hitPart(p.tx, p.ty) : null;
+  if (p.it.splash) for (let i = 0; i < 12; i++) {
+    S.parts.push({ type: 'dot', x: p.tx, y: p.ty, vx: rand(-160, 160), vy: rand(-220, 40), g: 700, life: 0.6, max: 0.6, size: rand(3, 6), color: p.it.splash });
+  }
+  S.parts.push({ type: 'item', id: p.id, size: p.it.size * 0.7, x: p.tx, y: p.ty, vx: rand(-80, 80), vy: -140, g: 900, rot: p.rot, spin: p.spin, life: 0.9, max: 0.9 });
+  if (part) {
+    reactHit(part, p.it.force, p.tx, p.ty);
+    if (S.mode === 'score') {
+      const pts = Math.round(p.it.points * (part === 'head' ? CFG.score.headBonus : 1) * (1 + level() * 0.1));
+      addScore(pts, p.tx, p.ty - 30);
+      if (part === 'head') floatText('헤드샷!', p.tx, p.ty - 64, '#ff8787');
+      if (Math.random() < CFG.score.hitAlertChance[p.it.force - 1]) toAlerted(rand(0.7, 1.0));   // 무거울수록 잘 눈치챔
+    }
+  } else {
+    Snd.thud();
+    if (S.mode === 'score' && b.state === 'working' && Math.random() < CFG.score.missAlertChance) toAlerted(0.5);
+  }
+}
+
+// ---- 게임 시작 / 끝 ----
+function bestKey() { return `bossgame.best.${S.map.id}`; }
+function loadBest() { try { return Number(localStorage.getItem(bestKey())) || 0; } catch (e) { return 0; } }
+function saveBest(v) { try { localStorage.setItem(bestKey(), String(v)); } catch (e) { /* 저장 불가 환경 */ } }
+
+function startGame(mode, mapId) {
+  S.mode = mode;
+  S.map = CFG.maps.find(m => m.id === mapId) || CFG.maps[0];
+  S.tools = ['fist', ...S.map.items, 'watergun', 'finger'];        // 두 모드 모두 16개
+  S.tool = 0;
+  S.proj = []; S.parts = []; S.floats = []; S.marks = []; S.punchFx = null;
+  S.score = 0; S.playTime = 0; S.hits = 0; S.lastHitAt = S.t; S.fingerBank = 0;
+  S.boss = newBoss(); S.grab = null; S.standing = false; S.down = false; S.fingerHeld = false; S.paused = false;
+  S.best = loadBest();
+  S.bpm = bpmNow(); Music.reset(S.beat);
+  if (mode === 'score') { S.standAmt = 0; toWorking(true); }
+  else { S.standAmt = 1; say(line('idle'), 1.6); }
+  buildToolbar(); showScreen('play');
+}
+
+function gameOver() {
+  const isNew = S.score > S.best;
+  if (isNew) { S.best = S.score; saveBest(S.score); }
+  const G = S.grab, who = targetName(S.map);
+  $('overQuote').textContent = `“${G.say || CFG.lines.caught[0]}”`;
+  const result = G.action === 'paper' ? `${G.name}에게 걸려서 ${G.result || '반성문 쓰는 중...'}` : `${G.name}에게 멱살 잡혔다!`;
+  $('overWho').textContent = G.self ? result : `${who}${josa(who, '이', '가')} 선생님한테 일렀다! ${result}`;
+  $('overScore').textContent = S.score.toLocaleString();
+  $('overBest').textContent = S.best.toLocaleString();
+  $('overNew').hidden = !isNew;
+  $('overInfo').textContent = `${S.map.name} · ${Math.floor(S.playTime)}초 버팀 · ${S.hits}번 명중`;
+  showScreen('over');
+}
+
+// 메뉴 뒤에 보이는 배경 화면용
+function attract(mapId) {
+  S.mode = 'free'; S.map = CFG.maps.find(m => m.id === mapId) || CFG.maps[0];
+  S.boss = newBoss(); S.grab = null; S.standAmt = 1; S.proj = []; S.parts = []; S.floats = []; S.marks = [];
+}
+
+// ---- 매 프레임 상태 갱신 ----
+function update(dt) {
+  S.t += dt;
+  const b = S.boss, playing = S.screen === 'play';
+  S.beat += dt * S.bpm / 60;
+  S.shake = Math.max(0, S.shake - dt * 40);
+
+  // 일어서기 / 앉기 (점수 모드에서만 움직임)
+  const target = S.mode === 'score' ? (S.standing ? 1 : 0) : 1;
+  S.standAmt = clamp(S.standAmt + Math.sign(target - S.standAmt) * dt * 7, 0, 1);
+
+  // 상사 공통
+  b.wobT += dt; b.starT = Math.max(0, b.starT - dt);
+  if (b.say) { b.say.t -= dt; if (b.say.t <= 0) b.say = null; }
+  if (b.exprT > 0) { b.exprT -= dt; if (b.exprT <= 0) b.expr = 'normal'; }
+
+  if (S.mode === 'free' || !playing) {
+    b.facing = 'front';
+    b.pain = Math.max(0, b.pain - dt * 4);
+    b.sayCd -= dt;
+    if (!b.say && b.sayCd <= 0 && S.t - S.lastHitAt > 3.5) {          // 가만히 있으면: 멀쩡할 땐 잔소리, 멘탈이 낮으면 신세 한탄
+      const st = mentalStage();
+      say(line(st === 3 ? 'idle3' : st === 2 ? 'idle2' : Math.random() < 0.65 ? 'nag' : 'idle'), 2.0); b.sayCd = 4.5;
+    }
+    if (playing && S.fingerHeld) {
+      S.fingerCd -= dt;
+      if (S.fingerCd <= 0) { fingerReact(); S.fingerCd = 2; }
+    }
+  } else {
+    if (b.state !== 'caught') S.playTime += dt;
+    b.timer -= dt;
+    switch (b.state) {
+      case 'working':
+        b.facing = 'back';
+        b.sayCd -= dt;                                               // 뒤돌아서도 잔소리
+        if (!b.say && b.sayCd <= 0 && b.timer > 1.2) { say(line('nag'), 2.0); b.sayCd = rand(3.5, 6); }
+        if (b.timer <= 0) toWarning();
+        break;
+      case 'alerted': b.facing = 'back'; if (b.timer <= 0) toWarning(); break;
+      case 'warning': b.facing = 'turn'; if (b.timer <= 0) toLooking(); break;
+      case 'looking':
+        b.facing = 'front';
+        if (S.standAmt > 0.3) caught();
+        else if (b.timer <= 0) toWorking();
+        break;
+      case 'caught': {
+        b.caughtT += dt;
+        const G = S.grab, gt = grabTime();
+        if (gt >= 0 && !G.say) { G.say = pick((G.lines && G.lines.caught) || CFG.lines.caught); Snd.over(); }
+        if (gt >= GRAB_WALK && !G.grabbed) {                           // 도착: 멱살 잡기 또는 반성문 내려놓기
+          G.grabbed = true;
+          if (G.action === 'paper') { G.say = pick((G.lines && G.lines.caughtPaper) || ['반성문 써 와!!!']); S.shake = 8; Snd.hit(2); }
+          else { S.shake = 14; Snd.hit(3); }
+        }
+        if (G.grabbed && G.action === 'grab') S.shake = Math.max(S.shake, 3);   // 멱살 잡힌 채로 흔들림
+        if (gt >= GRAB_WALK + GRAB_HOLD && S.screen === 'play') gameOver();
+        break;
+      }
+    }
+    // 손가락 욕: 일어서 있고, 상사가 쳐다보지 않는 동안 점수
+    if (curTool() === 'finger' && S.standAmt > 0.9 && b.facing !== 'front') {
+      S.fingerBank += CFG.score.fingerPerSec * dt * (1 + level() * 0.1);
+      if (S.fingerBank >= 15) { const n = Math.floor(S.fingerBank); S.fingerBank -= n; addScore(n, 760, 380); }
+    }
+  }
+
+  // 물총: 누르고 있는 동안 물이 나감 (점수 모드는 완전히 일어서야 함)
+  const spraying = playing && S.down && curTool() === 'watergun' && b.state !== 'caught' &&
+                   (S.mode === 'free' || S.standAmt >= 0.9);
+  b.wet = Math.max(0, b.wet - dt * 0.3);
+  if (spraying) {
+    const n = nozzle();
+    for (let i = 0; i < 3; i++) {                                    // 물줄기 (0.18초 뒤 조준점에 도착)
+      const T = 0.18, tx = S.mx + rand(-6, 6), ty = S.my + rand(-6, 6);
+      S.parts.push({ type: 'dot', x: n.x, y: n.y, vx: (tx - n.x) / T, vy: (ty - n.y) / T - 300 * T, g: 600,
+                     life: T, max: T * 0.7, size: rand(3, 5), color: '#74c0fc' });
+    }
+    S.sprayTick -= dt;
+    if (S.sprayTick <= 0) {
+      S.sprayTick = 0.2;
+      const part = hitPart(S.mx, S.my);
+      if (part) sprayHit(S.mx, S.my);
+    }
+  }
+
+  // 날아가는 물건
+  S.proj.forEach(p => { p.p += dt / p.dur; p.rot += p.spin * dt; if (p.p >= 1) { p.dead = true; resolveThrow(p); } });
+  S.proj = S.proj.filter(p => !p.dead);
+  // 파티클, 떠오르는 글자, 멍 자국
+  S.parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; p.life -= dt; if (p.rot !== undefined) p.rot += p.spin * dt; });
+  S.parts = S.parts.filter(p => p.life > 0);
+  S.floats.forEach(f => { f.y -= 50 * dt; f.life -= dt; });
+  S.floats = S.floats.filter(f => f.life > 0);
+  S.marks.forEach(m => { m.life -= dt; });
+  S.marks = S.marks.filter(m => m.life > 0);
+  if (S.punchFx) { S.punchFx.t += dt; if (S.punchFx.t > 0.25) S.punchFx = null; }
+
+  // 배경 음악: 상사 상태에 따라 분위기가 바뀜 (들킨 뒤에는 멈춤)
+  if (playing && b.state !== 'caught') {
+    let mood = 'full';
+    if (S.mode === 'score') {
+      if (b.state === 'looking') mood = 'freeze';
+      else if (b.state === 'warning') mood = 'tense';
+      else if (b.state === 'working' && b.timer < CFG.music.fillBeats * beatSec()) mood = 'fill';
+    }
+    Music.tick(Snd.ctx(), S.beat, S.bpm, S.mode === 'score' ? 'sneaky' : 'happy', mood);
+  }
+}
+
+// ---- 매 프레임 그리기 ----
+function coverY() { return S.mode === 'free' ? 520 : lerp(400, 505, S.standAmt); }
+
+function draw() {
+  ctx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);                 // 지난 프레임 그림 지우기
+  ctx.save();
+  const b = S.boss, isCaught = b.state === 'caught', playing = S.screen === 'play';
+  const lifted = isCaught && S.grab.grabbed && S.grab.action === 'grab';
+  if (S.shake > 0 || lifted) {                                       // 흔들릴 때 가장자리 빈 곳이 안 보이게 살짝 확대
+    ctx.translate(W / 2, H / 2); ctx.scale(1.1, 1.1); ctx.translate(-W / 2, -H / 2);
+  }
+  if (S.shake > 0) ctx.translate(rand(-S.shake, S.shake), rand(-S.shake, S.shake));
+  if (lifted) ctx.translate(0, 26);                                  // 멱살 잡혀서 들어 올려짐 → 화면이 아래로
+  drawBackground(ctx, S.map);
+  if (!isCaught || !S.grab.self) drawBoss(ctx);
+  drawFrontProp(ctx, S.map);
+
+  S.proj.forEach(p => {
+    const e = p.p, x = lerp(p.sx, p.tx, e), y = lerp(p.sy, p.ty, e) - 150 * Math.sin(Math.PI * e);
+    drawItem(ctx, p.id, x, y, p.it.size * lerp(1.7, 0.85, e), p.rot);
+  });
+  S.parts.forEach(p => {
+    ctx.globalAlpha = clamp(p.life / p.max * 1.5, 0, 1);
+    if (p.type === 'star') star(ctx, p.x, p.y, p.size, p.color);
+    else if (p.type === 'dot') { ctx.fillStyle = p.color; circ(ctx, p.x, p.y, p.size); }
+    else drawItem(ctx, p.id, p.x, p.y, p.size, p.rot);
+    ctx.globalAlpha = 1;
+  });
+
+  drawCover(ctx, S.map, coverY());
+  if (isCaught) drawGrabber(ctx);
+
+  if (playing && !isCaught) {
+    const tool = curTool(), lift = (1 - S.standAmt) * 240;
+    if (tool === 'finger' && (S.mode === 'score' || S.fingerHeld)) drawHandShape(ctx, 'finger', 770, 470 + lift, 1.15);
+    else if (tool === 'watergun') drawHandShape(ctx, 'watergun', 770, 470 + lift, 1.1);
+    else if (isItem(tool)) {
+      drawHandShape(ctx, 'hold', 790, 520 + lift, 1);
+      if (!S.proj.length || S.mode === 'free') drawItem(ctx, tool, 790, 500 + lift, Math.min(170, CFG.items[tool].size * 1.6), -0.2);
+    } else if (tool === 'fist' && !S.punchFx) drawHandShape(ctx, 'fist', 800, 540 + lift, 0.9);
+  }
+  if (S.punchFx) {                                                   // 주먹 날리는 효과
+    const k = 1 - S.punchFx.t / 0.25;
+    drawHandShape(ctx, 'fist', S.punchFx.x, S.punchFx.y + 30, 0.7 + k * 0.6);
+  }
+  if (playing && !isCaught && (S.mode === 'free' || S.standAmt > 0.6) && curTool() !== 'finger') drawCrosshair();
+
+  if (b.say && !(isCaught && S.grab.self)) { const g = bossGeom(); drawSpeech(b.say.text, g.x + 40 * g.s, g.y - 290 * g.s); }
+  if (isCaught && S.grab.say && S.grab.head) drawSpeech(S.grab.say, S.grab.head.x + 60, S.grab.head.y - 40, true);
+  S.floats.forEach(f => {
+    ctx.globalAlpha = clamp(f.life * 2, 0, 1);
+    ctx.font = `30px ${FONT}`; ctx.textAlign = 'center';
+    ctx.lineWidth = 6; ctx.strokeStyle = '#1b1b1b'; ctx.strokeText(f.text, f.x, f.y);
+    ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
+    ctx.globalAlpha = 1;
+  });
+  ctx.restore();
+
+  if (playing && S.mode === 'score' && !isCaught) {                  // 위험 신호 (화면 가장자리)
+    const danger = b.state === 'looking' ? 0.55 : b.state === 'warning' ? 0.3 + Math.sin(S.t * 30) * 0.15 : 0;
+    if (danger > 0) {
+      const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, H * 0.85);
+      g.addColorStop(0, 'rgba(220,30,30,0)'); g.addColorStop(1, `rgba(220,30,30,${danger})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    }
+  }
+}
+
+// 다가와서 멱살 잡는 사람 그리기
+function drawGrabber(c) {
+  const G = S.grab, gt = grabTime();
+  if (gt < 0) return;
+  const k = clamp(gt / GRAB_WALK, 0, 1), e = k * k * (3 - 2 * k);
+  const to = G.action === 'paper' ? { y: 640, s: 1.95 } : { y: 700, s: 2.6 };   // 종이 내려놓을 땐 덜 다가옴 (머리가 안 잘리게)
+  const x = lerp(G.from.x, W / 2, e), y = lerp(G.from.y, to.y, e), s = lerp(G.from.s, to.s, e);
+  const arrived = gt >= GRAB_WALK, grabbing = arrived && G.action === 'grab';
+  G.head = { x, y: y - 224 * s };
+  if (grabbing) {                                                   // 내 셔츠 깃 (상사보다 먼저 그려야 주먹이 위에 보임)
+    c.fillStyle = '#4a6fa5'; c.fillRect(330, 548, 300, 70);
+    c.fillStyle = '#fff';
+    c.beginPath(); c.moveTo(380, 548); c.lineTo(480, 548); c.lineTo(450, 604); c.fill();
+    c.beginPath(); c.moveTo(580, 548); c.lineTo(480, 548); c.lineTo(510, 604); c.fill();
+  }
+  c.save(); c.translate(x, y); c.scale(s, s);
+  const img = Assets.get(`${G.imgMap}/boss_${grabbing ? 'grab' : 'angry'}`);
+  if (img) c.drawImage(img, -94, -282, 188, 282);
+  else drawBossProc(c, G.ch, 'front', 'angry', S.t, grabbing ? 'grab' : 'caught');
+  if (!grabbing) drawNameTag(c, G.name);                             // 멱살 잡을 땐 주먹에 가려서 생략
+  c.restore();
+  if (!arrived) return;
+  if (G.action === 'paper') { drawPaper(c, gt - GRAB_WALK, G.paper || {}); return; }
+  if (img) return;                                                  // 이미지에는 팔이 이미 그려져 있음
+  // 어깨에서 내 멱살까지 뻗은 두 팔
+  const reach = clamp((gt - GRAB_WALK) / 0.15, 0, 1);
+  [[-1, 410], [1, 550]].forEach(([side, fx]) => {
+    const sx = x + side * 64 * s, sy = y - 182 * s, ex = lerp(sx, fx, reach), ey = lerp(sy, 552, reach);
+    c.strokeStyle = G.ch.suit; c.lineWidth = 26 * s * 0.9; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(sx, sy); c.lineTo(ex, ey); c.stroke();
+    c.fillStyle = G.ch.skin; circ(c, ex, ey, 34);
+    c.strokeStyle = 'rgba(120,70,40,.5)'; c.lineWidth = 3;
+    for (let i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(ex + i * 12, ey - 30); c.lineTo(ex + i * 12, ey - 12); c.stroke(); }
+  });
+  c.lineCap = 'butt';
+}
+
+// 책상에 쾅 내려놓는 종이 (반성문 / 성적표). P = 맵 설정의 paper
+function drawPaper(c, t, P) {
+  const k = clamp(t / 0.15, 0, 1);
+  c.save(); c.translate(480, 480); c.rotate(-0.05); c.scale(lerp(1.5, 1, k), lerp(1.5, 1, k)); c.globalAlpha = k;
+  c.fillStyle = 'rgba(0,0,0,.3)'; c.fillRect(-142, -112, 300, 330);
+  c.fillStyle = '#fffdf5'; c.fillRect(-150, -120, 300, 330);
+  c.fillStyle = '#1b1b1b'; c.font = `44px ${FONT}`; c.textAlign = 'center'; c.fillText(P.title || '반성문', 0, -62);
+  c.font = `16px ${FONT}`; c.textAlign = 'left'; c.fillText(P.sub || '', -120, -26);
+  c.strokeStyle = '#ced4da'; c.lineWidth = 1.5;
+  for (let y = 0; y < 200; y += 26) { c.beginPath(); c.moveTo(-120, y); c.lineTo(120, y); c.stroke(); }
+  if (P.grade) {                                                     // 성적표: 빨간 동그라미 친 큰 F
+    c.fillStyle = '#e03131'; c.font = `120px ${FONT}`; c.textAlign = 'center'; c.fillText(P.grade, 0, 120);
+    c.strokeStyle = '#e03131'; c.lineWidth = 6; c.beginPath(); c.ellipse(0, 78, 82, 72, -0.1, 0, Math.PI * 2); c.stroke();
+  }
+  if (P.stamp) {
+    c.save(); c.translate(80, 40); c.rotate(-0.25);
+    c.strokeStyle = '#e03131'; c.lineWidth = 3; c.strokeRect(-44, -22, 88, 40);
+    c.fillStyle = '#e03131'; c.font = `22px ${FONT}`; c.textAlign = 'center'; c.fillText(P.stamp, 0, 6);
+    c.restore();
+  }
+  c.restore();
+}
+
+function drawCrosshair() {
+  const over = !!hitPart(S.mx, S.my), x = S.mx, y = S.my;
+  ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.55)';
+  ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 2.5; ctx.strokeStyle = over ? '#ff4d4d' : '#fff';
+  ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2);
+  ctx.moveTo(x - 24, y); ctx.lineTo(x - 8, y); ctx.moveTo(x + 8, y); ctx.lineTo(x + 24, y);
+  ctx.moveTo(x, y - 24); ctx.lineTo(x, y - 8); ctx.moveTo(x, y + 8); ctx.lineTo(x, y + 24);
+  ctx.stroke();
+}
+
+// 말풍선: (hx, hy) = 말풍선 왼쪽 아래 꼬리 근처. big=true면 크게 (멱살 잡을 때)
+function drawSpeech(text, hx, hy, big) {
+  ctx.font = `${big ? 34 : 24}px ${FONT}`;
+  const w = ctx.measureText(text).width + 32, h = big ? 60 : 46;
+  const x = clamp(hx, 10, W - w - 10), y = clamp(hy - h, 58, H - h - 8);   // 58: 위쪽 점수판과 겹치지 않게
+  ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1b1b1b'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 14); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x + 18, y + h - 2); ctx.lineTo(x + 6, y + h + 16); ctx.lineTo(x + 34, y + h - 2); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x + 18, y + h); ctx.lineTo(x + 6, y + h + 16); ctx.lineTo(x + 34, y + h); ctx.stroke();
+  ctx.fillStyle = '#1b1b1b'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + 16, y + h / 2 + 1); ctx.textBaseline = 'alphabetic';
+}
+
+// ---------------------------------------------------------
+// 5. 입력 (마우스 / 터치 / 키보드)
+// ---------------------------------------------------------
+const KEYS = '1234567890qwerty';                                    // 도구 16개 단축키
+function setMouse(e) {
+  const r = cv.getBoundingClientRect();
+  S.mx = (e.clientX - r.left) / r.width * W;
+  S.my = (e.clientY - r.top) / r.height * H;
+}
+cv.addEventListener('pointermove', setMouse);
+cv.addEventListener('pointerdown', e => {
+  if (S.screen !== 'play' || S.paused || S.boss.state === 'caught') return;
+  Snd.ensure(); setMouse(e);
+  try { cv.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
+  S.down = true;
+  S.sprayCounted = false;   // 물총: 한 번 누를 때마다 명중 횟수 1번만 셈
+  const tool = curTool();
+  if (S.mode === 'score') { S.standing = true; return; }           // 점수 모드: 누르는 동안 일어섬
+  if (tool === 'fist') punch(S.mx, S.my);
+  else if (isItem(tool)) throwItem(tool, S.mx, S.my);
+  else if (tool === 'finger') { S.fingerHeld = true; S.fingerCd = 2; fingerReact(); }
+});
+function release(e, cancelled) {
+  if (!S.down) return;
+  S.down = false;
+  if (e) setMouse(e);
+  if (S.mode === 'score') {
+    // 완전히 일어선 상태에서 손을 떼야 던져짐 (살짝 클릭으로는 못 던짐)
+    if (!cancelled && S.standAmt >= 0.9 && S.boss.state !== 'caught') {
+      if (isItem(curTool())) throwItem(curTool(), S.mx, S.my);
+      else if (curTool() === 'fist') punch(S.mx, S.my);
+    }
+    S.standing = false;
+  }
+  S.fingerHeld = false;
+}
+cv.addEventListener('pointerup', e => release(e, false));
+cv.addEventListener('pointercancel', () => release(null, true));
+cv.addEventListener('contextmenu', e => e.preventDefault());
+cv.addEventListener('wheel', e => {
+  if (S.screen !== 'play') return;
+  e.preventDefault(); selectTool((S.tool + (e.deltaY > 0 ? 1 : -1) + S.tools.length) % S.tools.length);
+}, { passive: false });
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;                       // 이름 입력 중에는 단축키 무시
+  if (S.screen === 'play') {
+    const n = KEYS.indexOf(e.key.toLowerCase());
+    if (n >= 0 && n < S.tools.length) selectTool(n);
+    if (e.key === 'Escape' || e.key === 'p') togglePause();
+  } else if (S.screen === 'pause' && (e.key === 'Escape' || e.key === 'p')) togglePause();
+  if (e.key === 'm') toggleMute();
+});
+
+// ---------------------------------------------------------
+// 6. 화면 (메뉴, 도구 막대, 점수판)
+// ---------------------------------------------------------
+const screens = ['title', 'maps', 'name', 'pause', 'over'];
+let pendingMode = 'free', pendingMap = null;
+
+function showScreen(name) {
+  S.screen = name === 'pause' ? 'pause' : name;
+  screens.forEach(s => { $('scr-' + s).hidden = s !== name; });
+  const inGame = name === 'play' || name === 'pause';
+  $('hud').hidden = !inGame; $('toolbar').hidden = !inGame;
+  $('help').textContent = !inGame ? '' : S.mode === 'free'
+    ? '클릭: 사용 · 손가락 욕은 누르고 있기 · 1~0, Q~Y / 휠: 도구 변경 · Esc: 일시정지'
+    : '누르고 있기: 일어나서 조준 · 떼기: 던지기/주먹 · "두구두구" 소리가 나면 숨기! 음악이 멈추면 쳐다보는 중';
+  if (name === 'maps') renderMaps();
+}
+
+function togglePause() {
+  if (S.screen === 'play') {
+    if (S.boss.state === 'caught') return;
+    S.paused = true; release(null, true); showScreen('pause');
+  } else if (S.screen === 'pause') { S.paused = false; showScreen('play'); }
+}
+function toggleMute() { const m = Snd.toggle(); $('btnMute').textContent = m ? '소리 꺼짐' : '소리 켜짐'; $('btnMute').setAttribute('aria-pressed', String(m)); }
+
+function iconCanvas(id) {
+  const c = document.createElement('canvas'), dpr = 2;
+  c.width = 52 * dpr; c.height = 52 * dpr; c.className = 'ico';
+  const k = c.getContext('2d'); k.scale(dpr, dpr);
+  drawItem(k, id, 26, 26, id === 'fist' || id === 'finger' ? 40 : 40, 0);
+  return c;
+}
+function toolName(id) { return { fist: '주먹', finger: '손가락 욕', watergun: '물총' }[id] || CFG.items[id].name; }
+
+function buildToolbar() {
+  const bar = $('toolbar'); bar.innerHTML = '';
+  S.tools.forEach((id, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'tool'; btn.type = 'button'; btn.dataset.i = i;
+    btn.appendChild(iconCanvas(id));
+    const lab = document.createElement('span'); lab.textContent = toolName(id); btn.appendChild(lab);
+    const key = document.createElement('kbd'); key.textContent = (KEYS[i] || '').toUpperCase(); btn.appendChild(key);
+    btn.addEventListener('click', () => selectTool(i));
+    bar.appendChild(btn);
+  });
+  selectTool(0);
+}
+function selectTool(i) {
+  if (S.down) return;               // 조준 중에는 도구 변경 안 됨
+  S.tool = i; S.fingerHeld = false;
+  [...$('toolbar').children].forEach((b, j) => b.classList.toggle('on', j === i));
+}
+
+function renderMaps() {
+  $('mapsTitle').textContent = pendingMode === 'free' ? '자유 모드 · 맵 선택' : '점수 모드 · 맵 선택';
+  $('mapsRule').textContent = pendingMode === 'free'
+    ? '모든 도구를 마음껏 쓰세요. 게임오버는 없습니다.'
+    : '상사가 등을 돌린 동안만 일어나서 공격하세요. 쳐다볼 때 서 있으면 게임오버!';
+  const box = $('mapList'); box.innerHTML = '';
+  CFG.maps.forEach(m => {
+    const card = document.createElement('button');
+    card.type = 'button'; card.className = 'mapcard';
+    const th = document.createElement('canvas'); th.width = 320; th.height = 200;
+    const k = th.getContext('2d'); k.scale(320 / W, 200 / H); drawBackground(k, m);
+    k.save(); k.translate(m.bossPos.x, m.bossPos.y); k.scale(m.bossPos.scale, m.bossPos.scale);
+    drawBossProc(k, m.boss, 'front', 'normal', 0, 'free'); k.restore();
+    drawFrontProp(k, m);
+    const name = document.createElement('strong'); name.textContent = m.name;
+    const who = document.createElement('span'); who.className = 'who'; who.textContent = `상대: ${targetName(m)}`;
+    const desc = document.createElement('span'); desc.className = 'desc'; desc.textContent = m.desc;
+    card.append(th, name, who, desc);
+    if (pendingMode === 'score') {
+      let best = 0; try { best = Number(localStorage.getItem(`bossgame.best.${m.id}`)) || 0; } catch (e) { best = 0; }
+      const bs = document.createElement('span'); bs.className = 'best'; bs.textContent = `최고 점수 ${best.toLocaleString()}`;
+      card.append(bs);
+    }
+    card.addEventListener('click', () => { Snd.ensure(); openNameScreen(m); });
+    box.appendChild(card);
+  });
+}
+
+// 이름 입력 화면
+function openNameScreen(m) {
+  pendingMap = m;
+  $('nameTitle').textContent = m.tattle ? '누구를 괴롭힐까요?' : '누구를 혼내 줄까요?';
+  $('nameRule').textContent = `${m.name} · 비워 두면 '${m.bossName}'(으)로 시작해요.`;
+  let saved = '';
+  try { saved = localStorage.getItem(nameKey(m)) || ''; } catch (e) { saved = ''; }
+  $('nameInput').value = saved; $('nameInput').placeholder = m.bossName;
+  showScreen('name');
+  setTimeout(() => $('nameInput').focus(), 30);
+}
+$('nameForm').addEventListener('submit', e => {
+  e.preventDefault();
+  saveName(pendingMap, $('nameInput').value);
+  startGame(pendingMode, pendingMap.id);
+});
+$('btnNameBack').addEventListener('click', () => showScreen('maps'));
+
+// HUD 갱신 (바뀐 경우에만 글자 교체)
+const hudCache = {};
+function setText(id, v) { if (hudCache[id] !== v) { hudCache[id] = v; $(id).textContent = v; } }
+function updateHud() {
+  if (S.screen !== 'play' && S.screen !== 'pause') return;
+  const free = S.mode === 'free';
+  $('hudScoreBox').hidden = free; $('hudMental').hidden = !free;
+  setText('hudMap', `${S.map.name} · ${targetName(S.map)}`);
+  if (free) {
+    const mental = Math.round(100 - S.boss.pain);
+    $('mentalFill').style.width = mental + '%';
+    setText('mentalNum', `${mental}%`);
+    setText('hudHits', `${S.hits}대`);
+  } else {
+    setText('hudScore', S.score.toLocaleString());
+    setText('hudBest', Math.max(S.best, S.score).toLocaleString());
+    setText('hudLevel', `Lv.${level() + 1}`);
+    const st = S.boss.state === 'caught' ? '들켰다!' : S.standAmt > 0.3 ? '일어섬 · 조심!' : '숨는 중';
+    setText('hudStance', st);
+    $('hudStance').classList.toggle('up', S.standAmt > 0.3 || S.boss.state === 'caught');
+  }
+}
+
+// 버튼 연결
+$('btnFree').addEventListener('click', () => { pendingMode = 'free'; showScreen('maps'); });
+$('btnScore').addEventListener('click', () => { pendingMode = 'score'; showScreen('maps'); });
+$('btnMapsBack').addEventListener('click', () => showScreen('title'));
+$('btnPause').addEventListener('click', togglePause);
+$('btnMute').addEventListener('click', toggleMute);
+$('btnResume').addEventListener('click', togglePause);
+$('btnPauseMaps').addEventListener('click', () => { S.paused = false; pendingMode = S.mode; attract(S.map.id); showScreen('maps'); });
+$('btnPauseHome').addEventListener('click', () => { S.paused = false; attract('office'); showScreen('title'); });
+$('btnRetry').addEventListener('click', () => startGame(S.mode, S.map.id));
+$('btnOverMaps').addEventListener('click', () => { pendingMode = 'score'; attract(S.map.id); showScreen('maps'); });
+$('btnOverHome').addEventListener('click', () => { attract('office'); showScreen('title'); });
+
+// ---------------------------------------------------------
+// 7. 메인 루프
+// ---------------------------------------------------------
+attract('office');
+showScreen('title');
+const st = Assets.stats;
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!S.paused) update(dt);
+  draw(); updateHud();
+  const s = st(); $('assetInfo').textContent = `적용된 이미지 ${s.loaded} / ${s.total}`;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// 테스트용으로 상태를 밖에서 볼 수 있게 열어둠
+window.__game = { S, startGame, hitPart, bossGeom, caught };
+})();

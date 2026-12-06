@@ -1,0 +1,63 @@
+// =============================================================
+//  스모크 테스트: 게임이 실제 브라우저에서 오류 없이 도는지 확인
+//
+//  준비:  npm i -D playwright && npx playwright install chromium   (이미 있으면 생략)
+//  실행:  python3 -m http.server 8765        (프로젝트 폴더에서, 다른 터미널)
+//         node tests/smoke.js [http://localhost:8765]
+//  결과:  통과/실패를 출력하고, 화면은 tests/shots/ 에 저장 (git에는 안 올라감)
+// =============================================================
+const { chromium } = require('playwright');
+const fs = require('fs');
+const path = require('path');
+
+const BASE = process.argv[2] || 'http://localhost:8765';
+const SHOTS = path.join(__dirname, 'shots');
+fs.mkdirSync(SHOTS, { recursive: true });
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  const errors = [], fails = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const check = (ok, msg) => { console.log(`${ok ? '통과' : '실패'}  ${msg}`); if (!ok) fails.push(msg); };
+  const clip = { x: 75, y: 106, width: 950, height: 594 };
+
+  await page.goto(`${BASE}/index.html`);
+  await page.waitForTimeout(1500);
+  console.log(await page.textContent('#assetInfo'));
+
+  const maps = await page.evaluate(() => window.GAME_CONFIG.maps.map(m => m.id));
+  for (const id of maps) {
+    for (const mode of ['free', 'score']) {
+      await page.evaluate(([m, id]) => window.__game.startGame(m, id), [mode, id]);
+      await page.waitForTimeout(500);
+      const n = await page.evaluate(() => window.__game.S.tools.length);
+      check(n === 16, `${id}/${mode}: 도구 ${n}개 (16개여야 함)`);
+      await page.screenshot({ path: path.join(SHOTS, `${id}-${mode}.png`), clip });
+    }
+    // 들켰을 때 → 게임 오버 화면까지
+    await page.evaluate(id => { window.__game.startGame('score', id); window.__game.caught(); }, id);
+    await page.waitForTimeout(2200);
+    await page.screenshot({ path: path.join(SHOTS, `${id}-caught.png`), clip });
+    await page.waitForTimeout(3000);
+    check(await page.isVisible('#scr-over'), `${id}: 들킨 뒤 게임 오버 화면이 뜸`);
+  }
+
+  // 점수 모드: 상사가 반 마디(2박자) 경계에서 돌아보기 시작하는지
+  await page.evaluate(() => window.__game.startGame('score', 'office'));
+  const beat = await page.evaluate(() => new Promise(res => {
+    const S = window.__game.S, t0 = performance.now();
+    (function f() {
+      if (S.boss.state === 'warning') return res(S.beat);
+      if (performance.now() - t0 > 20000) return res(null);
+      requestAnimationFrame(f);
+    })();
+  }));
+  const off = beat === null ? 99 : Math.abs(beat / 2 - Math.round(beat / 2)) * 2;
+  check(off < 0.15, `돌아보기 시작 박자 = ${beat && beat.toFixed(3)} (2의 배수 근처여야 함)`);
+
+  check(errors.length === 0, `자바스크립트 오류 없음 ${errors.length ? JSON.stringify(errors) : ''}`);
+  await browser.close();
+  console.log(fails.length ? `\n실패 ${fails.length}개` : '\n전부 통과');
+  process.exit(fails.length ? 1 : 0);
+})();

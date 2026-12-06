@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>상사 괴롭히기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="shell">
+  <header class="top">
+    <h1>상사 괴롭히기</h1>
+    <p class="sub">참았던 만큼 던져라. 단, 들키지는 말고.</p>
+  </header>
+
+  <div class="monitor">
+    <div class="stage">
+      <canvas id="game" aria-label="게임 화면"></canvas>
+
+      <!-- 게임 중 점수판 -->
+      <div class="hud" id="hud" hidden>
+        <div class="hud-l">
+          <span class="pill map" id="hudMap"></span>
+          <span id="hudScoreBox" class="scorebox">
+            <span class="pill"><small>점수</small> <b id="hudScore">0</b></span>
+            <span class="pill"><small>최고</small> <b id="hudBest">0</b></span>
+            <span class="pill" id="hudLevel">Lv.1</span>
+            <span class="pill stance" id="hudStance">숨는 중</span>
+          </span>
+          <span id="hudMental" class="mental" hidden>
+            <small>상사 멘탈</small>
+            <span class="bar"><span id="mentalFill"></span></span>
+            <b id="mentalNum">100%</b>
+            <span class="pill" id="hudHits">0대</span>
+          </span>
+        </div>
+        <div class="hud-r">
+          <button type="button" class="hb" id="btnMute" aria-pressed="false">소리 켜짐</button>
+          <button type="button" class="hb" id="btnPause">일시정지</button>
+        </div>
+      </div>
+
+      <!-- 첫 화면 -->
+      <section class="screen" id="scr-title">
+        <div class="note">
+          <span class="stamp">결재 거부</span>
+          <h2>오늘은 누가<br>당할 차례?</h2>
+          <div class="btns">
+            <button type="button" class="big" id="btnFree">자유 모드<small>모든 도구로 마음껏</small></button>
+            <button type="button" class="big alt" id="btnScore">점수 모드<small>들키지 말고 몰래</small></button>
+          </div>
+          <p class="tiny" id="assetInfo"></p>
+        </div>
+      </section>
+
+      <!-- 맵 선택 -->
+      <section class="screen" id="scr-maps" hidden>
+        <div class="note wide">
+          <h2 id="mapsTitle">맵 선택</h2>
+          <p class="rule" id="mapsRule"></p>
+          <div class="maplist" id="mapList"></div>
+          <button type="button" class="ghost" id="btnMapsBack">← 처음으로</button>
+        </div>
+      </section>
+
+      <!-- 이름 입력 -->
+      <section class="screen" id="scr-name" hidden>
+        <div class="note">
+          <h2 id="nameTitle">누구를 괴롭힐까요?</h2>
+          <p class="rule" id="nameRule"></p>
+          <form id="nameForm" autocomplete="off">
+            <label class="lab" for="nameInput">상대 이름</label>
+            <input id="nameInput" type="text" maxlength="12" enterkeyhint="go">
+            <div class="btns">
+              <button type="submit" class="big">시작!</button>
+              <button type="button" class="ghost" id="btnNameBack">← 맵 선택</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- 일시정지 -->
+      <section class="screen" id="scr-pause" hidden>
+        <div class="note">
+          <h2>잠깐 쉬는 중</h2>
+          <div class="btns col">
+            <button type="button" class="big" id="btnResume">계속하기</button>
+            <button type="button" class="ghost" id="btnPauseMaps">맵 선택</button>
+            <button type="button" class="ghost" id="btnPauseHome">처음으로</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 게임오버 -->
+      <section class="screen" id="scr-over" hidden>
+        <div class="note">
+          <span class="stamp">딱 걸림</span>
+          <h2>게임 오버</h2>
+          <p class="quote" id="overQuote"></p>
+          <p class="who" id="overWho"></p>
+          <div class="result">
+            <div><small>이번 점수</small><b id="overScore">0</b></div>
+            <div><small>최고 점수</small><b id="overBest">0</b></div>
+          </div>
+          <p class="newrec" id="overNew" hidden>신기록!</p>
+          <p class="tiny" id="overInfo"></p>
+          <div class="btns">
+            <button type="button" class="big" id="btnRetry">다시 하기</button>
+            <button type="button" class="ghost" id="btnOverMaps">맵 선택</button>
+            <button type="button" class="ghost" id="btnOverHome">처음으로</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="toolbar" id="toolbar" hidden></div>
+  </div>
+  <p class="help" id="help"></p>
+</main>
+
+<script src="js/config.js"></script>
+<script src="js/assets.js"></script>
+<script src="js/music.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
