@@ -21,6 +21,17 @@ python3 -m http.server 8765
 
 ---
 
+## 온라인으로 하기 (GitHub Pages)
+
+저장소의 **Settings → Pages**에서 `main` 브랜치의 `/ (root)`를 켜면 아래 주소에서 바로 플레이할 수 있습니다.
+빌드가 필요 없는 정적 사이트라서 `main`에 올리면 1~2분 뒤 자동으로 반영됩니다.
+
+👉 https://chanwoo03.github.io/Boss_game/
+
+(`.nojekyll` 파일은 GitHub가 파일을 가공하지 않고 그대로 올리게 하는 표시입니다.)
+
+---
+
 ## 게임 방법
 
 ### 모드
