@@ -239,6 +239,7 @@ node tests/smoke.js            # Playwright 필요 (npm i -D playwright && npx p
 - 멱살 장면에서 내 셔츠 깃은 상대 이미지보다 **먼저** 그려야 주먹이 위에 보임.
 - 선생님이 멱살을 잡는 연출은 사용자가 원하지 않음 → 교사/교수는 항상 `caughtAction: 'paper'`.
 - 실존 게임의 캐릭터, 이름, 그림을 베끼지 않기. 모든 캐릭터는 이 게임 오리지널.
+- **손가락 욕 손은 1인칭에서 손바닥이 보여야 함** (손등이 상대를 향해야 상대에게 하는 욕). 손톱이 보이는 그림은 방향이 반대.
 - **실제 상표/브랜드 로고가 그려진 이미지는 넣지 않기.** GPT가 실제 과자 이름 등을 그려 오면 빼 두고 다시 요청 (예: `items/snack.png`는 실제 과자 상표가 그려져 와서 보류 중).
 
 ---
@@ -246,9 +247,10 @@ node tests/smoke.js            # Playwright 필요 (npm i -D playwright && npx p
 ## 9. 지금까지의 진행 상황
 
 - 맵 4개, 도구 맵당 16개, 음악 2곡(박자 맞춰 돌아보기), 멘탈 3단계, 잔소리, 이름 입력과 명찰 완료.
-- 이미지 **87 / 93** 적용. 빠진 6개:
+- 이미지 **86 / 93** 적용. 빠진 7개:
   - `classroom/boss_grab.png`, `seatmate/boss_grab.png`, `lecture/boss_grab.png`: 쓰지 않음 (종이/고자질 연출)
   - `seatmate/boss_worried.png`, `seatmate/boss_cry.png`: 선택. 없어서 기본 그림 + 눈물 효과로 대체 중
+  - `hands/finger.png`: 받은 그림이 손등(손톱)이 보이는 방향이라 욕이 플레이어 자신을 향해서 뺌. 지금은 코드로 그린 **손바닥 방향** 손 사용. 다시 받을 땐 `GPT_PROMPTS2.md`의 4번 문구 사용
   - `items/snack.png`: 실제 과자 상표가 그려져 와서 보류. **가상의 과자 이름**으로 다시 받아야 함 (프롬프트 예: "빨간 과자 봉지, 실제 상표 말고 '바삭칩' 같은 가상의 이름")
 - 이미지 프롬프트: `GPT_PROMPTS.md`(1탄), `GPT_PROMPTS2.md`(2탄).
 - 자동 점검(`tests/smoke.js`) 14개 항목 전부 통과. 음악은 귀로 들어서 확인하지는 못함.

@@ -630,11 +630,19 @@ function drawHandShape(c, kind, x, y, s) {
     for (let i = -1; i <= 1; i++) { c.beginPath(); c.moveTo(i * 22, -28); c.lineTo(i * 22, -6); c.stroke(); }
     c.fillStyle = '#e9b88c'; rr(c, -50, 0, 40, 22, 11);
   } else if (kind === 'finger') {
-    rr(c, -40, -10, 80, 64, 22);
-    rr(c, -11, -92, 22, 92, 11);                                      // 가운뎃손가락
-    c.fillStyle = '#e9b88c'; rr(c, -38, -24, 22, 30, 10); rr(c, 16, -24, 22, 30, 10);
-    c.fillStyle = skin; rr(c, -44, 10, 44, 20, 10);
-    c.fillStyle = '#f7e1cf'; rr(c, -6, -88, 12, 12, 5);
+    // 손바닥이 나를 향한 모습 (= 손등은 상대를 향함 → 상대에게 하는 욕)
+    // 그래서 손톱은 안 보이고, 손가락 마디 주름과 접힌 손가락 끝이 보임
+    rr(c, -42, -14, 84, 70, 24);                                      // 손바닥
+    rr(c, -11, -96, 22, 96, 11);                                      // 가운뎃손가락 (안쪽 면)
+    c.strokeStyle = line; c.lineWidth = 3;
+    [-66, -40].forEach(y => { c.beginPath(); c.moveTo(-8, y); c.lineTo(8, y); c.stroke(); });   // 마디 주름
+    c.fillStyle = '#eab68a';                                          // 접혀서 손바닥에 닿은 검지, 약지, 새끼 끝
+    rr(c, -38, -22, 24, 26, 11); rr(c, 13, -22, 24, 26, 11); rr(c, 33, -12, 16, 22, 8);
+    c.fillStyle = skin; rr(c, -48, 0, 58, 22, 11);                    // 접힌 손가락을 감싸는 엄지
+    c.strokeStyle = line; c.lineWidth = 2.5; c.beginPath(); c.roundRect(-48, 0, 58, 22, 11); c.stroke();
+    c.strokeStyle = line; c.lineWidth = 2.5;                          // 손바닥 주름
+    c.beginPath(); c.moveTo(-28, 30); c.quadraticCurveTo(0, 40, 30, 22); c.stroke();
+    c.beginPath(); c.moveTo(-10, 48); c.quadraticCurveTo(4, 30, 28, 34); c.stroke();
   } else if (kind === 'watergun') {                                 // 물총 쥔 손
     c.fillStyle = '#ff922b'; rr(c, -70, -58, 110, 34, 14);           // 몸통
     c.fillStyle = '#e8590c'; rr(c, -96, -50, 30, 14, 5);             // 총구
