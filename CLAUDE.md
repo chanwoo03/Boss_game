@@ -65,6 +65,7 @@ window.GAME_CONFIG = {
 | `tattle: {teacher: '<맵id>'}` | 들키면 그 맵의 상대가 대신 와서 잡아감 (옆자리 → 선생님) |
 | `boss` | **이미지가 없을 때만** 쓰는 코드 그림 정보: `suit, tie, skin, hair('bald'|'neat'|'student'|'perm'), hairColor, glasses, young` |
 | `lines` | 맵 전용 대사 (공통 대사를 덮어씀) |
+| `music: {score, free}` | 이 맵의 기본 곡 (music.js 의 SONGS 이름) |
 
 ### 대사 종류 (`lines`)
 `line(kind)`가 **맵 전용 → 공통** 순서로 찾아서 무작위로 하나 고릅니다.
@@ -144,7 +145,15 @@ looking 중에 standAmt > 0.3 이면 caught (게임오버 연출)
   | caught | (호출 안 함) | 정적 |
 - `alerted`(맞아서 눈치챔)는 일부러 "두구두구" 없이 갑자기 돌아봅니다. 함부로 맞히면 위험하게 하려는 설계입니다.
 - `Music.tick()`은 지금부터 0.15초 안에 나올 16분음표를 `AudioContext.currentTime` 기준으로 **미리 예약**합니다. 화면 프레임이 들쭉날쭉해도 박자가 흔들리지 않게 하려는 것입니다. 화면이 멈췄다 돌아오면 밀린 음은 건너뜁니다.
-- 곡은 `music.js`의 `SONGS`: `sneaky`(점수 모드, 다단조), `happy`(자유 모드, 다장조). 4마디 반복, `[16분음표 위치, 음이름, 길이]` 목록.
+- 곡은 `music.js`의 `SONGS` 6개. 모두 4마디 반복, 마디마다 `[16분음표 위치, 음이름, 길이]` 목록 (`eights('A1 A1 C2 ...')`는 8분음표 8개를 줄여 쓰는 도우미, `-`는 쉼표).
+  | 점수 모드 | 자유 모드 |
+  |---|---|
+  | `sneaky` 살금살금 (다단조, 피치카토) | `happy` 쿵짝 행진 (다장조) |
+  | `spy` 첩보 작전 (가단조, 반음씩 오르는 베이스) | `chip` 8비트 장난 (사장조, 옛날 게임기) |
+  | `baroque` 바로크 잠입 (라단조, 하프시코드) | `swing` 스윙 재즈 (바장조, 걷는 베이스) |
+- 곡 목록과 순서는 `config.js`의 `music.scoreSongs`, `music.freeSongs`. 맵의 `music` 필드가 기본 곡. 게임 중 `♪ 곡 바꾸기` 버튼 / `N` 키(`nextSong()`)로 목록을 돌림. 지금 곡은 `S.song`.
+- 분위기(fill/tense/freeze)는 곡과 상관없이 `playStep()`이 공통으로 처리하므로, 새 곡은 `play(t, bar, k, sps)`만 만들면 타이밍 신호가 자동으로 붙음.
+- 새 곡을 넣으면 음량을 비슷하게 맞출 것: 테스트 브라우저에서 AnalyserNode로 RMS를 재서 맞췄음 (점수 모드 곡 약 0.007, 자유 모드 곡 약 0.015~0.019).
 - AudioContext는 브라우저 정책상 **사용자가 클릭한 뒤** 만들어집니다 (`Snd.ensure()`, 맵 카드 클릭 / 캔버스 클릭 때).
 
 ### 멘탈 (자유 모드)
@@ -246,7 +255,7 @@ node tests/smoke.js            # Playwright 필요 (npm i -D playwright && npx p
 
 ## 9. 지금까지의 진행 상황
 
-- 맵 4개, 도구 맵당 16개, 음악 2곡(박자 맞춰 돌아보기), 멘탈 3단계, 잔소리, 이름 입력과 명찰 완료.
+- 맵 4개, 도구 맵당 16개, 음악 6곡(맵별 기본 곡 + 곡 바꾸기, 박자 맞춰 돌아보기), 멘탈 3단계, 잔소리, 이름 입력과 명찰 완료.
 - 이미지 **86 / 93** 적용. 빠진 7개:
   - `classroom/boss_grab.png`, `seatmate/boss_grab.png`, `lecture/boss_grab.png`: 쓰지 않음 (종이/고자질 연출)
   - `seatmate/boss_worried.png`, `seatmate/boss_cry.png`: 선택. 없어서 기본 그림 + 눈물 효과로 대체 중

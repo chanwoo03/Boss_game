@@ -669,7 +669,8 @@ const S = {
   boss: null, proj: [], parts: [], floats: [], marks: [], punchFx: null,
   score: 0, best: 0, playTime: 0, t: 0, paused: false, hits: 0, lastHitAt: 0,
   combo: 0, lastPunch: -9, shake: 0, overTimer: 0,
-  beat: 0, bpm: 120                  // 음악 박자 시계 (박자 단위로 흐르는 시간)
+  beat: 0, bpm: 120,                 // 음악 박자 시계 (박자 단위로 흐르는 시간)
+  song: 'sneaky'                     // 지금 나오는 곡 (music.js 의 SONGS 이름)
 };
 
 function newBoss() {
@@ -886,6 +887,7 @@ function startGame(mode, mapId) {
   S.boss = newBoss(); S.grab = null; S.standing = false; S.down = false; S.fingerHeld = false; S.paused = false;
   S.best = loadBest();
   S.bpm = bpmNow(); Music.reset(S.beat);
+  S.song = (S.map.music && S.map.music[mode]) || (mode === 'score' ? 'sneaky' : 'happy');   // 맵마다 기본 곡이 다름
   if (mode === 'score') { S.standAmt = 0; toWorking(true); }
   else { S.standAmt = 1; say(line('idle'), 1.6); }
   buildToolbar(); showScreen('play');
@@ -1016,7 +1018,7 @@ function update(dt) {
       else if (b.state === 'warning') mood = 'tense';
       else if (b.state === 'working' && b.timer < CFG.music.fillBeats * beatSec()) mood = 'fill';
     }
-    Music.tick(Snd.ctx(), S.beat, S.bpm, S.mode === 'score' ? 'sneaky' : 'happy', mood);
+    Music.tick(Snd.ctx(), S.beat, S.bpm, S.song, mood);
   }
 }
 
@@ -1224,6 +1226,7 @@ window.addEventListener('keydown', e => {
     if (e.key === 'Escape' || e.key === 'p') togglePause();
   } else if (S.screen === 'pause' && (e.key === 'Escape' || e.key === 'p')) togglePause();
   if (e.key === 'm') toggleMute();
+  if (e.key === 'n' && (S.screen === 'play' || S.screen === 'pause')) nextSong();
 });
 
 // ---------------------------------------------------------
@@ -1248,6 +1251,13 @@ function togglePause() {
     if (S.boss.state === 'caught') return;
     S.paused = true; release(null, true); showScreen('pause');
   } else if (S.screen === 'pause') { S.paused = false; showScreen('play'); }
+}
+// 곡 바꾸기: 지금 모드의 곡 목록에서 다음 곡으로
+function nextSong() {
+  const list = S.mode === 'score' ? CFG.music.scoreSongs : CFG.music.freeSongs;
+  S.song = list[(list.indexOf(S.song) + 1) % list.length];
+  S.floats = S.floats.filter(f => !f.text.startsWith('♪'));        // 빨리 여러 번 눌러도 이름이 겹치지 않게 이전 이름은 지움
+  floatText(`♪ ${Music.name(S.song)}`, W / 2, 110, '#a5d8ff');
 }
 function toggleMute() { const m = Snd.toggle(); $('btnMute').textContent = m ? '소리 꺼짐' : '소리 켜짐'; $('btnMute').setAttribute('aria-pressed', String(m)); }
 
@@ -1354,6 +1364,7 @@ $('btnScore').addEventListener('click', () => { pendingMode = 'score'; showScree
 $('btnMapsBack').addEventListener('click', () => showScreen('title'));
 $('btnPause').addEventListener('click', togglePause);
 $('btnMute').addEventListener('click', toggleMute);
+$('btnSong').addEventListener('click', () => { Snd.ensure(); nextSong(); });
 $('btnResume').addEventListener('click', togglePause);
 $('btnPauseMaps').addEventListener('click', () => { S.paused = false; pendingMode = S.mode; attract(S.map.id); showScreen('maps'); });
 $('btnPauseHome').addEventListener('click', () => { S.paused = false; attract('office'); showScreen('title'); });

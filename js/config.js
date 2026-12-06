@@ -43,6 +43,7 @@ window.GAME_CONFIG = {
       id: 'office', name: '사무실', bossName: '김부장',
       desc: '창밖을 보며 딴짓하는 상사. 파티션 뒤에 숨어서 노려보세요.',
       bossPos: { x: 520, y: 350, scale: 0.95 },  // 배경 이미지의 바닥선(약 55%)에 맞춤
+      music: { score: 'sneaky', free: 'happy' },      // 이 맵의 기본 곡
       coverLine: 0.09,                          // 파티션 윗선 높이 비율
       items: ['paper', 'pen', 'postit', 'tape', 'stapler', 'mouse', 'calculator', 'coffee', 'cupnoodle', 'binder', 'shoe', 'plant', 'keyboard'],
       boss: { suit: '#3b4a5a', tie: '#c0392b', skin: '#f1c6a0', hair: 'bald', hairColor: '#3a2e28', glasses: true },
@@ -52,6 +53,7 @@ window.GAME_CONFIG = {
       id: 'classroom', name: '교실', bossName: '담임선생님',
       desc: '칠판에 판서 중인 선생님. 책 더미 뒤에 숨어서 노려보세요.',
       bossPos: { x: 480, y: 440, scale: 1.05 },  // 배경 이미지의 바닥선(약 67%)에 맞춤
+      music: { score: 'baroque', free: 'chip' },      // 이 맵의 기본 곡
       coverLine: 0.515,                         // 엄폐물 이미지에서 숨는 기준선(책상 윗면)의 높이 비율
       items: ['chalk', 'plane', 'triangle', 'ruler', 'eraser', 'balloon', 'milk', 'rollbook', 'ball', 'lunchbox', 'slipper', 'textbook', 'globe'],
       caughtAction: 'paper',                    // 들키면 멱살 대신 종이를 쾅 (grab = 멱살)
@@ -72,6 +74,7 @@ window.GAME_CONFIG = {
       desc: '옆자리 짝꿍. 들키면 선생님한테 이르니까 조심하세요!',
       scene: 'classroom',                       // 코드 그림 배경은 교실 것을 같이 씀
       bossPos: { x: 620, y: 520, scale: 1.3 },  // 옆자리라서 더 가깝고 크게
+      music: { score: 'spy', free: 'chip' },      // 이 맵의 기본 곡
       hitMaxY: 380,
       coverLine: 0.515,                             // 이 선 아래는 짝꿍 책상이라 맞아도 빗나감
       items: ['pencil', 'rubber', 'plane', 'snack', 'ruler', 'milk', 'balloon', 'pencase', 'ball', 'lunchbox', 'slipper', 'textbook', 'bag'],
@@ -101,6 +104,7 @@ window.GAME_CONFIG = {
       id: 'lecture', name: '대학 강의실', bossName: '교수님',
       desc: '슬라이드 넘기며 강의 중인 교수님. 노트북 뒤에 숨어서 노려보세요.',
       bossPos: { x: 600, y: 430, scale: 1.0 },  // 배경 이미지의 바닥선(약 385)에 맞춤, 슬라이드 글씨를 덜 가리게 오른쪽
+      music: { score: 'baroque', free: 'swing' },      // 이 맵의 기본 곡
       coverLine: 0.51,                          // 강의실 책상 윗면 높이 비율
       items: ['paper', 'pen', 'airpods', 'clicker', 'plane', 'report', 'kimbap', 'energy', 'tumbler', 'americano', 'majorbook', 'umbrella', 'laptop'],
       caughtAction: 'paper',
@@ -195,6 +199,9 @@ window.GAME_CONFIG = {
     sneakyBpm: 112,          // 점수 모드 곡 빠르기 (1분에 몇 박자)
     bpmPerLevel: 5,          // 레벨이 오를 때마다 빨라지는 정도
     happyBpm: 132,           // 자유 모드 곡 빠르기
-    fillBeats: 2             // 돌아보기 몇 박자 전부터 "두구두구" 신호를 낼지
+    fillBeats: 2,            // 돌아보기 몇 박자 전부터 "두구두구" 신호를 낼지
+    // 곡 목록 (music.js 의 SONGS 이름). 게임 중 '곡 바꾸기' 버튼(N키)으로 이 순서대로 돌아감
+    scoreSongs: ['sneaky', 'spy', 'baroque'],   // 점수 모드: 살금살금 / 첩보 작전 / 바로크 잠입
+    freeSongs:  ['happy', 'chip', 'swing']      // 자유 모드: 쿵짝 행진 / 8비트 장난 / 스윙 재즈
   }
 };
