@@ -46,6 +46,7 @@ window.GAME_CONFIG = {
   items: { ... },        // 던지는 물건 41개
   itemSize: { ... },     // 물건 크기 계산 규칙 (실제 cm → 화면 px)
   maxFloorItems: 30,     // 바닥에 쌓이는 물건 최대 개수
+  free: { ... },         // 자유 모드: 멘탈 깎이는 양, 회복 속도, 기절 연출 시간
   score: { ... },        // 점수 모드 규칙
   music: { ... }         // 음악 빠르기, 신호 길이
 };
@@ -68,6 +69,7 @@ window.GAME_CONFIG = {
 | `boss` | **이미지가 없을 때만** 쓰는 코드 그림 정보: `suit, tie, skin, hair('bald'|'neat'|'student'|'perm'), hairColor, glasses, young` |
 | `lines` | 맵 전용 대사 (공통 대사를 덮어씀) |
 | `music: {score, free}` | 이 맵의 기본 곡 (music.js 의 SONGS 이름) |
+| `faintStyle` | 기절할 때 모습. 없으면 옆으로 털썩 눕고, `'desk'`면 책상에 엎드림 (옆자리: 누우면 책상에 가려져서) |
 
 ### 대사 종류 (`lines`)
 `line(kind)`가 **맵 전용 → 공통** 순서로 찾아서 무작위로 하나 고릅니다.
@@ -79,6 +81,7 @@ window.GAME_CONFIG = {
 | `finger`, `wet` | 손가락 욕을 봤을 때, 물총 맞았을 때 |
 | `idle`, `nag` | 가만히 있을 때 (자유 모드), 잔소리 (자유 모드 + 점수 모드 뒤돌아 일하는 중) |
 | `idle2`, `idle3` | 자유 모드에서 멘탈이 낮을 때 혼잣말 |
+| `faint` | 멘탈 0%로 기절하면서 (결과 화면에도 인용됨) |
 | `warning`, `suspicious`, `relieved` | 돌아보기 직전, 맞고 나서 의심할 때, 아무도 못 찾았을 때 |
 | `caught` | 들켰을 때 다가오면서 |
 | `caughtPaper` | 종이를 내려놓을 때 |
@@ -95,6 +98,7 @@ window.GAME_CONFIG = {
   - 물건 크기를 키우고 싶으면 `cm` 하나만, 전체를 키우고 싶으면 `itemSize.pxPerCm`을 고치면 됨.
 - **이미지 여백 자동 측정**: `assets.js`가 물건 그림을 불러올 때 투명하지 않은 부분의 사각형을 재서(`Assets.box`) `drawItem`이 그 부분만 그림. 그래서 GPT 그림마다 여백이 달라도 "그려진 부분의 긴 쪽 = 계산된 크기"가 됨. 도구 막대 아이콘도 같은 이유로 크기가 고름. (`file://`로 열면 픽셀을 못 읽어서 그림 전체를 씀)
 - **바닥에 쌓임**: 맞거나 빗나간 물건은 튕겨서 상대 발밑 높이(같은 깊이의 바닥)로 떨어져 1~2번 튀고 멈춤 → `S.floor`에 쌓임 (최대 `maxFloorItems`, 넘으면 오래된 것부터 사라짐). 세로로 긴 그림(우산, 볼펜)은 옆으로 눕힘. 옆자리 맵은 짝꿍 책상 뒤로 떨어져서 안 보임(의도).
+- **바닥 치우기**: 화면 위 `🧹 치우기` 버튼 또는 `C` 키 → `cleanFloor()`가 쌓인 물건을 옆으로 쓸어 날려 보냄(파티클로 바꿔서 사라지게). 쌓인 게 없으면 버튼이 흐려짐.
 - `splash`: 맞으면 튀는 액체 색.
 
 ---
@@ -165,7 +169,10 @@ looking 중에 standAmt > 0.3 이면 caught (게임오버 연출)
 - AudioContext는 브라우저 정책상 **사용자가 클릭한 뒤** 만들어집니다 (`Snd.ensure()`, 맵 카드 클릭 / 캔버스 클릭 때).
 
 ### 멘탈 (자유 모드)
-- `boss.pain`(0~100)이 맞을수록 오르고 초당 4씩 회복. 멘탈 = 100 - pain.
+- `boss.pain`(0~100)이 맞을수록 오르고 초당 `free.recoverPerSec`(1)씩 회복. 멘탈 = 100 - pain.
+- 깎이는 양은 `config.js`의 `free.pain` (무거운 물건 5, 머리 4, 몸 2.5, 손가락 욕 2초마다 2, 물총 0.2초마다 0.5). 모두 `hurtMental()` 한 곳을 거침. 예전(14/10/7, 회복 4)보다 약 3배 느림. 무거운 물건을 머리에 쉬지 않고 던지면 약 23번(8~9초), 섞어 쓰면 더 오래 걸림.
+- **기절**: 멘탈 0% → `faint()`: `b.state = 'fainted'`, 어지러운 얼굴 + 별 + `faint` 대사 + `Snd.ko()`, 음악 멈춤, 입력 막음, 날아오던 물건도 안 맞음. `faintPose()`가 0.55초 동안 쓰러지는 각도/위치를 계산(그리기만 바뀌고 이미지는 `boss_dizzy` 그대로). 캔버스에 "K.O.!" 글자.
+- `free.faintTime`(2.6초) 뒤 `koScreen()` → 결과 화면(`#scr-ko`): 기절까지 걸린 시간, 최단 기록, 맞은 횟수, 제일 많이 쓴 도구(`S.used`). **새 게임** 버튼 / `R`·`Enter` 키로 같은 맵 다시 시작.
 - `mentalStage()`: 61% 이상 1단계, 31~60% 2단계, 30% 이하 3단계.
 - 평소 표정이 `worried`(2) / `cry`(3)로 바뀜. `boss_worried.png`, `boss_cry.png` 이미지가 있으면 그걸 쓰고, 없으면 `boss_normal.png` 위에 `drawMoodFx`(식은땀, 이마 그늘, 눈물)를 덧그림. 3단계는 몸이 덜덜 떨림.
 - 맞을 때 대사가 `hit2`/`hit3`, 가만히 있을 때 `idle2`/`idle3`으로 바뀜.
@@ -173,6 +180,7 @@ looking 중에 standAmt > 0.3 이면 caught (게임오버 연출)
 ### 저장 (localStorage, 실패해도 게임은 동작)
 - `bossgame.best.<맵id>`: 최고 점수
 - `bossgame.name.<맵id>`: 직접 입력한 상대 이름 (빈칸이면 `bossName`)
+- `bossgame.ko.<맵id>`: 자유 모드 기절까지 최단 시간(초)
 
 ---
 
@@ -239,9 +247,9 @@ looking 중에 standAmt > 0.3 이면 caught (게임오버 연출)
 python3 -m http.server 8765
 node tests/smoke.js            # Playwright 필요 (npm i -D playwright && npx playwright install chromium)
 ```
-- 확인 항목: 맵마다 도구 16개, 들킨 뒤 게임오버 화면, 돌아보기가 2박자 경계에서 시작, 물건 크기(키보드 > 볼펜×2, 여백 측정됨), 던진 물건이 바닥에 쌓임, 자바스크립트 오류 없음.
+- 확인 항목: 맵마다 도구 16개, 들킨 뒤 게임오버 화면, 돌아보기가 2박자 경계에서 시작, 물건 크기(키보드 > 볼펜×2, 여백 측정됨), 던진 물건이 바닥에 쌓임, 바닥 치우기, 멘탈 0% 기절 → 결과 화면 → 새 게임, 자바스크립트 오류 없음.
 - 화면은 `tests/shots/`에 저장됨 (git 제외). **반드시 열어서 눈으로 보세요.** 오류가 없어도 그림이 어긋날 수 있습니다.
-- 테스트용 손잡이: `window.__game = { S, startGame, hitPart, bossGeom, caught, itemPx, itemHandPx }`
+- 테스트용 손잡이: `window.__game = { S, startGame, hitPart, bossGeom, caught, itemPx, itemHandPx, cleanFloor, faint }`
   - 예: `__game.startGame('score','office'); __game.S.boss.timer = 9;` (안 돌아보게), `__game.caught()` (바로 들킴), `__game.S.boss.pain = 80` (멘탈 3단계)
 - 헤드리스 브라우저에서는 **소리를 들을 수 없습니다**. 음악은 "음이 예약된다"까지만 확인 가능하고, 듣기 좋은지는 사용자에게 확인받아야 합니다.
 
@@ -271,4 +279,5 @@ node tests/smoke.js            # Playwright 필요 (npm i -D playwright && npx p
   - `items/snack.png`: 실제 과자 상표가 그려져 와서 보류. **가상의 과자 이름**으로 다시 받아야 함 (프롬프트 예: "빨간 과자 봉지, 실제 상표 말고 '바삭칩' 같은 가상의 이름")
 - 이미지 프롬프트: `GPT_PROMPTS.md`(1탄), `GPT_PROMPTS2.md`(2탄).
 - 물건 크기를 실제 cm 기준으로 바꿈, 이미지 여백 자동 측정, 손에서 출발하는 원근 비행, 바닥에 쌓이기, 도구 이름 두 줄 표시.
-- 자동 점검(`tests/smoke.js`) 16개 항목 전부 통과. 음악은 귀로 들어서 확인하지는 못함.
+- 멘탈 깎이는 속도 약 3배 느리게, 멘탈 0% 기절 + 결과 화면(최단 기록) + 새 게임, 바닥 치우기(버튼/C키), 휴대폰에서 화면 위 버튼은 아이콘만.
+- 자동 점검(`tests/smoke.js`) 20개 항목 전부 통과. 음악은 귀로 들어서 확인하지는 못함.

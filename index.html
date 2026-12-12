@@ -38,9 +38,10 @@
           </span>
         </div>
         <div class="hud-r">
-          <button type="button" class="hb" id="btnSong" title="곡 바꾸기 (N)">♪ 곡 바꾸기</button>
-          <button type="button" class="hb" id="btnMute" aria-pressed="false">소리 켜짐</button>
-          <button type="button" class="hb" id="btnPause">일시정지</button>
+          <button type="button" class="hb" id="btnClean" title="바닥에 쌓인 물건 치우기 (C)" aria-label="바닥 치우기"><i>🧹</i><span>치우기</span></button>
+          <button type="button" class="hb" id="btnSong" title="곡 바꾸기 (N)" aria-label="곡 바꾸기"><i>♪</i><span>곡 바꾸기</span></button>
+          <button type="button" class="hb" id="btnMute" title="소리 켜고 끄기 (M)" aria-label="소리" aria-pressed="false"><i>🔊</i><span>소리 켜짐</span></button>
+          <button type="button" class="hb" id="btnPause" title="일시정지 (Esc)" aria-label="일시정지"><i>⏸</i><span>일시정지</span></button>
         </div>
       </div>
 
@@ -112,6 +113,26 @@
             <button type="button" class="big" id="btnRetry">다시 하기</button>
             <button type="button" class="ghost" id="btnOverMaps">맵 선택</button>
             <button type="button" class="ghost" id="btnOverHome">처음으로</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 자유 모드: 멘탈 0% → 기절 -->
+      <section class="screen" id="scr-ko" hidden>
+        <div class="note">
+          <span class="stamp ko">K.O.</span>
+          <h2 id="koTitle">기절!</h2>
+          <p class="quote" id="koQuote"></p>
+          <div class="result">
+            <div><small>기절까지</small><b id="koTime">0초</b></div>
+            <div><small>최단 기록</small><b id="koBest">-</b></div>
+          </div>
+          <p class="newrec" id="koNew" hidden>최단 기록!</p>
+          <p class="tiny" id="koInfo"></p>
+          <div class="btns">
+            <button type="button" class="big" id="btnKoRetry">새 게임</button>
+            <button type="button" class="ghost" id="btnKoMaps">맵 선택</button>
+            <button type="button" class="ghost" id="btnKoHome">처음으로</button>
           </div>
         </div>
       </section>

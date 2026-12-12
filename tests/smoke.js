@@ -71,6 +71,23 @@ fs.mkdirSync(SHOTS, { recursive: true });
   check(fl === 1, `던진 물건이 바닥에 쌓임 (${fl}개)`);
   await page.screenshot({ path: path.join(SHOTS, 'office-floor.png'), clip });
 
+  // 바닥 치우기 (C 키)
+  await page.keyboard.press('c'); await page.waitForTimeout(200);
+  check(await page.evaluate(() => window.__game.S.floor.length) === 0, '바닥 치우기(C)로 쌓인 물건이 사라짐');
+
+  // 자유 모드: 멘탈 0% → 기절 → 결과 화면 → 새 게임
+  await page.evaluate(() => { const S = window.__game.S; S.boss.pain = 99; S.tool = S.tools.indexOf('keyboard'); });
+  await page.mouse.move(cb.x + 520 / 960 * cb.w, cb.y + 140 / 600 * cb.h);
+  await page.mouse.down(); await page.mouse.up();
+  await page.waitForTimeout(1200);
+  check(await page.evaluate(() => window.__game.S.boss.state) === 'fainted', '멘탈 0%가 되면 기절');
+  await page.screenshot({ path: path.join(SHOTS, 'office-faint.png'), clip });
+  await page.waitForTimeout(2200);
+  check(await page.isVisible('#scr-ko'), '기절 뒤 결과 화면이 뜸');
+  await page.click('#btnKoRetry'); await page.waitForTimeout(300);
+  const re = await page.evaluate(() => [window.__game.S.screen, window.__game.S.boss.state, window.__game.S.boss.pain]);
+  check(re[0] === 'play' && re[1] !== 'fainted' && re[2] === 0, `새 게임 버튼으로 다시 시작 (${re.join(', ')})`);
+
   check(errors.length === 0, `자바스크립트 오류 없음 ${errors.length ? JSON.stringify(errors) : ''}`);
   await browser.close();
   console.log(fails.length ? `\n실패 ${fails.length}개` : '\n전부 통과');

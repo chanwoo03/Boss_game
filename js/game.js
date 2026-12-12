@@ -82,6 +82,11 @@ const Snd = (() => {
     over: () => { tone(320, 0.6, 'sawtooth', 0.12, -220); },
     coin: () => tone(1200, 0.06, 'triangle', 0.08, 300),
     splash: () => noise(0.07, 0.1, 1800),
+    ko: () => {                                                      // 기절: 뿌우우~ 내려가는 소리 + 띵
+      tone(520, 0.9, 'triangle', 0.16, -380);
+      setTimeout(() => { tone(1320, 0.5, 'sine', 0.12); tone(1980, 0.5, 'sine', 0.06); }, 750);
+    },
+    sweep: () => { noise(0.25, 0.16, 3200); setTimeout(() => noise(0.2, 0.12, 2400), 140); },   // 빗자루 쓱싹
     uhoh: () => { tone(500, 0.18, 'triangle', 0.12, 260); setTimeout(() => tone(760, 0.22, 'triangle', 0.12, 120), 170); },   // 띠용? (돌아보기 시작)
     ctx: () => ac,
     toggle() { muted = !muted; Music.setMuted(muted); return muted; }
@@ -442,12 +447,15 @@ function drawNameTag(c, name) {
 
 function drawBoss(c) {
   const b = S.boss, g = bossGeom();
-  c.fillStyle = 'rgba(0,0,0,.2)'; ell(c, g.x, g.y, 72 * g.s, 12 * g.s);   // 그림자
+  const fz = b.state === 'fainted' ? faintPose(b) : null;          // 기절해서 쓰러지는 중
+  c.fillStyle = 'rgba(0,0,0,.2)';                                    // 그림자 (누우면 길어짐)
+  ell(c, g.x + (fz ? fz.flat * 20 * g.s : 0), g.y, 72 * g.s * (1 + (fz ? fz.flat * 1.4 : 0)), 12 * g.s);
   const ang = b.wobA * Math.sin(b.wobT * 16) * Math.exp(-b.wobT * 3.2);   // 휘청거림
   c.save();
-  const stage = mentalStage();
+  const stage = fz ? 1 : mentalStage();
   c.translate(g.x + (stage === 3 ? Math.sin(S.t * 45) * 1.5 : 0), g.y); c.rotate(ang);   // 3단계: 덜덜 떪
-  c.scale(g.s, g.s * (1 + Math.sin(S.t * 2.2) * 0.008));
+  c.scale(g.s, g.s * (fz ? 1 : 1 + Math.sin(S.t * 2.2) * 0.008));   // 숨쉬기 (기절하면 멈춤)
+  if (fz) { c.translate(fz.x, fz.y); c.rotate(fz.rot); }
   let expr = b.expr;                                                 // 멘탈이 떨어지면 평소 표정이 바뀜
   if (b.facing === 'front' && expr === 'normal' && stage >= 2) expr = stage === 3 ? 'cry' : 'worried';
   const pose = b.facing === 'back' ? 'back' : b.facing === 'turn' ? 'turn' : expr;
@@ -686,7 +694,7 @@ const S = {
   standing: false, standAmt: 1,      // 점수 모드: 일어선 정도 (0=숨음, 1=완전히 일어남)
   fingerHeld: false, fingerCd: 0, fingerBank: 0,
   sprayTick: 0, sprayBank: 0, sprayCounted: false,   // 물총
-  boss: null, proj: [], parts: [], floats: [], marks: [], punchFx: null,
+  boss: null, proj: [], parts: [], floats: [], marks: [], punchFx: null, used: {},
   drops: [], floor: [],              // 떨어지는 중인 물건, 바닥에 쌓인 물건
   score: 0, best: 0, playTime: 0, t: 0, paused: false, hits: 0, lastHitAt: 0,
   combo: 0, lastPunch: -9, shake: 0, overTimer: 0,
@@ -701,6 +709,28 @@ function newBoss() {
 function say(text, dur) { S.boss.say = { text, t: dur || 1.3 }; }
 function floatText(text, x, y, color) { S.floats.push({ text, x, y, life: 1, color: color || '#ffd43b' }); }
 function curTool() { return S.tools[S.tool]; }
+// 자유 모드: 멘탈 깎기. 0%가 되면 기절
+function hurtMental(amount) {
+  const b = S.boss;
+  if (S.mode !== 'free' || b.state === 'fainted') return;
+  b.pain = Math.min(100, b.pain + amount);
+  if (b.pain >= 100) faint();
+}
+function faint() {
+  const b = S.boss;
+  b.state = 'fainted'; b.faintT = 0; b.expr = 'dizzy'; b.exprT = 999; b.starT = 999;
+  b.wobA = 0; b.faintLine = line('faint'); say(b.faintLine, 2.4);
+  S.down = false; S.fingerHeld = false; S.shake = 8;
+  Snd.ko();
+}
+// 쓰러지는 모습: 보통은 옆으로 털썩, 옆자리 짝꿍은 책상에 엎드림 (맵의 faintStyle: 'desk')
+function faintPose(b) {
+  const k = clamp(b.faintT / 0.55, 0, 1), e = 1 - Math.pow(1 - k, 3);
+  const bounce = k >= 1 ? Math.exp(-(b.faintT - 0.55) * 9) * Math.sin((b.faintT - 0.55) * 30) * 6 : 0;   // 바닥에 닿고 살짝 출렁
+  if (S.map.faintStyle === 'desk') return { x: 0, y: 62 * e + bounce, rot: 0.2 * e, flat: 0 };   // 얼굴이 책상 위로 보이게
+  return { x: 130 * e, y: -48 * e + bounce, rot: -Math.PI / 2 * e, flat: e };
+}
+
 // 멘탈 단계 (자유 모드만): 1 = 멀쩡, 2 = 60% 이하, 3 = 30% 이하
 function mentalStage() {
   if (S.mode !== 'free' || !S.boss) return 1;
@@ -799,7 +829,9 @@ function reactHit(part, force, x, y) {
   if (heavy) b.starT = 1.6;
   let kind = heavy ? 'heavy' : part;
   if (S.mode === 'free') {
-    b.pain = Math.min(100, b.pain + (heavy ? 14 : part === 'head' ? 10 : 7));
+    const P = CFG.free.pain;
+    hurtMental(heavy ? P.heavy : part === 'head' ? P.head : P.body);
+    if (b.state === 'fainted') { S.hits++; S.lastHitAt = S.t; Snd.hit(force); return; }   // 이번 한 방에 기절 → 기절 연출이 우선
     const st = mentalStage();                                         // 멘탈이 낮을수록 애원하는 대사
     if (st === 3 && Math.random() < 0.7) kind = 'hit3';
     else if (st === 2 && Math.random() < 0.5) kind = 'hit2';
@@ -840,8 +872,9 @@ function punch(x, y) {
 // ---- 손가락 욕 ----
 function fingerReact() {
   const b = S.boss;
-  b.expr = 'shocked'; b.exprT = 1.6; b.pain = Math.min(100, b.pain + 5);
+  b.expr = 'shocked'; b.exprT = 1.6;
   say(line('finger'), 1.4);
+  hurtMental(CFG.free.pain.finger);
 }
 
 // ---- 물총 ----
@@ -857,7 +890,7 @@ function sprayHit(x, y) {
   if (!S.sprayCounted) { S.sprayCounted = true; S.hits++; }
   S.lastHitAt = S.t; Snd.splash();
   if (S.mode === 'free') {
-    b.expr = 'hurt'; b.exprT = 0.5; b.pain = Math.min(100, b.pain + 2);
+    b.expr = 'hurt'; b.exprT = 0.5; hurtMental(CFG.free.pain.water);
   } else {
     S.sprayBank += CFG.score.waterPerHit * (1 + level() * 0.1);
     if (S.sprayBank >= 24) { const v = Math.floor(S.sprayBank); S.sprayBank -= v; addScore(v, x, y - 30); }
@@ -874,7 +907,7 @@ function throwItem(id, tx, ty) {
 }
 function resolveThrow(p) {
   const b = S.boss;
-  const part = b.state !== 'caught' ? hitPart(p.tx, p.ty) : null;
+  const part = b.state !== 'caught' && b.state !== 'fainted' ? hitPart(p.tx, p.ty) : null;   // 쓰러진 뒤엔 안 맞음
   if (p.it.splash) for (let i = 0; i < 12; i++) {
     S.parts.push({ type: 'dot', x: p.tx, y: p.ty, vx: rand(-160, 160), vy: rand(-220, 40), g: 700, life: 0.6, max: 0.6, size: rand(3, 6), color: p.it.splash });
   }
@@ -907,7 +940,7 @@ function startGame(mode, mapId) {
   S.tools = ['fist', ...S.map.items, 'watergun', 'finger'];        // 두 모드 모두 16개
   S.tool = 0;
   S.proj = []; S.parts = []; S.floats = []; S.marks = []; S.punchFx = null; S.drops = []; S.floor = [];
-  S.score = 0; S.playTime = 0; S.hits = 0; S.lastHitAt = S.t; S.fingerBank = 0;
+  S.score = 0; S.playTime = 0; S.hits = 0; S.lastHitAt = S.t; S.fingerBank = 0; S.used = {};
   S.boss = newBoss(); S.grab = null; S.standing = false; S.down = false; S.fingerHeld = false; S.paused = false;
   S.best = loadBest();
   S.bpm = bpmNow(); Music.reset(S.beat);
@@ -929,6 +962,23 @@ function gameOver() {
   $('overNew').hidden = !isNew;
   $('overInfo').textContent = `${S.map.name} · ${Math.floor(S.playTime)}초 버팀 · ${S.hits}번 명중`;
   showScreen('over');
+}
+
+// 자유 모드: 멘탈 0% → 기절 결과 화면 (기절까지 걸린 시간이 짧을수록 좋은 기록)
+function koKey() { return `bossgame.ko.${S.map.id}`; }
+function koScreen() {
+  const t = Math.max(0.1, S.playTime), who = targetName(S.map);
+  let best = 0; try { best = Number(localStorage.getItem(koKey())) || 0; } catch (e) { best = 0; }
+  const isNew = !best || t < best;
+  if (isNew) { best = t; try { localStorage.setItem(koKey(), t.toFixed(1)); } catch (e) { /* 저장 불가 */ } }
+  const fav = Object.entries(S.used).sort((a, b) => b[1] - a[1])[0];
+  setText('koTitle', `${who} 기절!`);
+  $('koQuote').textContent = `“${S.boss.faintLine || '...(털썩)'}”`;
+  setText('koTime', `${t.toFixed(1)}초`);
+  setText('koBest', `${best.toFixed(1)}초`);
+  $('koNew').hidden = !isNew;
+  $('koInfo').textContent = `${S.map.name} · ${S.hits}대 맞고 기절` + (fav ? ` · 제일 많이 쓴 도구: ${toolName(fav[0])}` : '');
+  showScreen('ko');
 }
 
 // 메뉴 뒤에 보이는 배경 화면용
@@ -953,9 +1003,14 @@ function update(dt) {
   if (b.say) { b.say.t -= dt; if (b.say.t <= 0) b.say = null; }
   if (b.exprT > 0) { b.exprT -= dt; if (b.exprT <= 0) b.expr = 'normal'; }
 
-  if (S.mode === 'free' || !playing) {
+  if (b.state === 'fainted') {                                      // 기절: 쓰러지는 연출 뒤 결과 화면
     b.facing = 'front';
-    b.pain = Math.max(0, b.pain - dt * 4);
+    const before = b.faintT; b.faintT += dt;
+    if (playing && before < CFG.free.faintTime && b.faintT >= CFG.free.faintTime) koScreen();
+  } else if (S.mode === 'free' || !playing) {
+    b.facing = 'front';
+    if (playing) S.playTime += dt;                                   // 자유 모드: 기절까지 걸린 시간
+    b.pain = Math.max(0, b.pain - dt * CFG.free.recoverPerSec);
     b.sayCd -= dt;
     if (!b.say && b.sayCd <= 0 && S.t - S.lastHitAt > 3.5) {          // 가만히 있으면: 멀쩡할 땐 잔소리, 멘탈이 낮으면 신세 한탄
       const st = mentalStage();
@@ -1054,7 +1109,7 @@ function update(dt) {
   if (S.punchFx) { S.punchFx.t += dt; if (S.punchFx.t > 0.25) S.punchFx = null; }
 
   // 배경 음악: 상사 상태에 따라 분위기가 바뀜 (들킨 뒤에는 멈춤)
-  if (playing && b.state !== 'caught') {
+  if (playing && b.state !== 'caught' && b.state !== 'fainted') {   // 들키거나 기절하면 음악 멈춤
     let mood = 'full';
     if (S.mode === 'score') {
       if (b.state === 'looking') mood = 'freeze';
@@ -1063,6 +1118,20 @@ function update(dt) {
     }
     Music.tick(Snd.ctx(), S.beat, S.bpm, S.song, mood);
   }
+}
+
+// ---- 바닥 치우기: 쌓인 물건이 쓱 날아가며 사라짐 ----
+function cleanFloor() {
+  if (!S.floor.length) { floatText('치울 게 없어요', W / 2, 140, '#ced4da'); return; }
+  S.floor.forEach(f => {
+    const dir = f.x < S.map.bossPos.x ? -1 : 1;                        // 가까운 옆쪽으로 쓸려 나감
+    S.parts.push({ type: 'item', id: f.id, size: f.size, x: f.x, y: f.y, vx: dir * rand(260, 420), vy: rand(-260, -160),
+                   g: 900, rot: f.rot, spin: dir * rand(6, 10), life: 0.6, max: 0.6 });
+    for (let i = 0; i < 3; i++) S.parts.push({ type: 'dot', x: f.x + rand(-10, 10), y: f.shadowY, vx: rand(-50, 50), vy: rand(-60, -20),
+                                               g: 0, life: 0.5, max: 0.5, size: rand(3, 6), color: 'rgba(200,200,200,.8)' });   // 먼지
+  });
+  floatText(`싹 치움! (${S.floor.length}개)`, W / 2, 140, '#a5d8ff');
+  S.floor = []; Snd.sweep();
 }
 
 // ---- 매 프레임 그리기 ----
@@ -1122,8 +1191,24 @@ function draw() {
   }
   if (playing && !isCaught && (S.mode === 'free' || S.standAmt > 0.6) && curTool() !== 'finger') drawCrosshair();
 
-  if (b.say && !(isCaught && S.grab.self)) { const g = bossGeom(); drawSpeech(b.say.text, g.x + 40 * g.s, g.y - 290 * g.s); }
+  if (b.say && !(isCaught && S.grab.self)) {
+    const g = bossGeom();
+    if (b.state === 'fainted') {                                     // 쓰러진 머리 옆에 말풍선
+      const desk = S.map.faintStyle === 'desk';
+      drawSpeech(b.say.text, g.x + (desk ? 40 : -30) * g.s, g.y - (desk ? 220 : 130) * g.s);
+    } else drawSpeech(b.say.text, g.x + 40 * g.s, g.y - 290 * g.s);
+  }
   if (isCaught && S.grab.say && S.grab.head) drawSpeech(S.grab.say, S.grab.head.x + 60, S.grab.head.y - 40, true);
+  if (playing && b.state === 'fainted' && b.faintT > 0.45) {                   // K.O.! 글자가 툭 튀어나옴
+    const k = clamp((b.faintT - 0.45) / 0.25, 0, 1), pop = k < 1 ? 0.6 + k * 0.6 : 1.2 - Math.min(0.2, (b.faintT - 0.7) * 0.8);
+    ctx.save(); ctx.translate(W / 2, 118); ctx.rotate(-0.08); ctx.scale(pop, pop);
+    ctx.font = `88px ${FONT}`; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+    ctx.lineWidth = 14; ctx.strokeStyle = '#1b1b1b'; ctx.strokeText('K.O.!', 0, 0);
+    ctx.fillStyle = '#ffd43b'; ctx.fillText('K.O.!', 0, 0);
+    ctx.font = `28px ${FONT}`; ctx.lineWidth = 7; const sub = `${targetName(S.map)} 기절!`;
+    ctx.strokeText(sub, 0, 46); ctx.fillStyle = '#fff'; ctx.fillText(sub, 0, 46);
+    ctx.restore();
+  }
   S.floats.forEach(f => {
     ctx.globalAlpha = clamp(f.life * 2, 0, 1);
     ctx.font = `30px ${FONT}`; ctx.textAlign = 'center';
@@ -1238,12 +1323,13 @@ function setMouse(e) {
 }
 cv.addEventListener('pointermove', setMouse);
 cv.addEventListener('pointerdown', e => {
-  if (S.screen !== 'play' || S.paused || S.boss.state === 'caught') return;
+  if (S.screen !== 'play' || S.paused || S.boss.state === 'caught' || S.boss.state === 'fainted') return;
   Snd.ensure(); setMouse(e);
   try { cv.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
   S.down = true;
   S.sprayCounted = false;   // 물총: 한 번 누를 때마다 명중 횟수 1번만 셈
   const tool = curTool();
+  S.used[tool] = (S.used[tool] || 0) + 1;                          // 결과 화면의 "제일 많이 쓴 도구"
   if (S.mode === 'score') { S.standing = true; return; }           // 점수 모드: 누르는 동안 일어섬
   if (tool === 'fist') punch(S.mx, S.my);
   else if (isItem(tool)) throwItem(tool, S.mx, S.my);
@@ -1276,6 +1362,9 @@ window.addEventListener('keydown', e => {
     const n = KEYS.indexOf(e.key.toLowerCase());
     if (n >= 0 && n < S.tools.length) selectTool(n);
     if (e.key === 'Escape' || e.key === 'p') togglePause();
+    if (e.key === 'c') cleanFloor();
+  } else if ((S.screen === 'ko' || S.screen === 'over') && (e.key === 'r' || e.key === 'Enter')) {
+    startGame(S.mode, S.map.id);                                     // 결과 화면에서 R / Enter: 바로 새 게임
   } else if (S.screen === 'pause' && (e.key === 'Escape' || e.key === 'p')) togglePause();
   if (e.key === 'm') toggleMute();
   if (e.key === 'n' && (S.screen === 'play' || S.screen === 'pause')) nextSong();
@@ -1284,7 +1373,7 @@ window.addEventListener('keydown', e => {
 // ---------------------------------------------------------
 // 6. 화면 (메뉴, 도구 막대, 점수판)
 // ---------------------------------------------------------
-const screens = ['title', 'maps', 'name', 'pause', 'over'];
+const screens = ['title', 'maps', 'name', 'pause', 'over', 'ko'];
 let pendingMode = 'free', pendingMap = null;
 
 function showScreen(name) {
@@ -1293,7 +1382,7 @@ function showScreen(name) {
   const inGame = name === 'play' || name === 'pause';
   $('hud').hidden = !inGame; $('toolbar').hidden = !inGame;
   $('help').textContent = !inGame ? '' : S.mode === 'free'
-    ? '클릭: 사용 · 손가락 욕은 누르고 있기 · 1~0, Q~Y / 휠: 도구 변경 · Esc: 일시정지'
+    ? '클릭: 사용 · 손가락 욕은 누르고 있기 · 1~0, Q~Y / 휠: 도구 변경 · C: 바닥 치우기 · 멘탈 0%가 되면 기절!'
     : '누르고 있기: 일어나서 조준 · 떼기: 던지기/주먹 · "두구두구" 소리가 나면 숨기! 음악이 멈추면 쳐다보는 중';
   if (name === 'maps') renderMaps();
 }
@@ -1311,7 +1400,12 @@ function nextSong() {
   S.floats = S.floats.filter(f => !f.text.startsWith('♪'));        // 빨리 여러 번 눌러도 이름이 겹치지 않게 이전 이름은 지움
   floatText(`♪ ${Music.name(S.song)}`, W / 2, 110, '#a5d8ff');
 }
-function toggleMute() { const m = Snd.toggle(); $('btnMute').textContent = m ? '소리 꺼짐' : '소리 켜짐'; $('btnMute').setAttribute('aria-pressed', String(m)); }
+function toggleMute() {
+  const m = Snd.toggle(), btn = $('btnMute');
+  btn.querySelector('i').textContent = m ? '🔇' : '🔊';            // 휴대폰에서는 아이콘만 보임
+  btn.querySelector('span').textContent = m ? '소리 꺼짐' : '소리 켜짐';
+  btn.setAttribute('aria-pressed', String(m));
+}
 
 function iconCanvas(id) {
   const c = document.createElement('canvas'), dpr = 2;
@@ -1395,6 +1489,7 @@ function updateHud() {
   const free = S.mode === 'free';
   $('hudScoreBox').hidden = free; $('hudMental').hidden = !free;
   setText('hudMap', `${S.map.name} · ${targetName(S.map)}`);
+  $('btnClean').disabled = !S.floor.length;
   if (free) {
     const mental = Math.round(100 - S.boss.pain);
     $('mentalFill').style.width = mental + '%';
@@ -1423,6 +1518,10 @@ $('btnPauseHome').addEventListener('click', () => { S.paused = false; attract('o
 $('btnRetry').addEventListener('click', () => startGame(S.mode, S.map.id));
 $('btnOverMaps').addEventListener('click', () => { pendingMode = 'score'; attract(S.map.id); showScreen('maps'); });
 $('btnOverHome').addEventListener('click', () => { attract('office'); showScreen('title'); });
+$('btnKoRetry').addEventListener('click', () => startGame('free', S.map.id));
+$('btnKoMaps').addEventListener('click', () => { pendingMode = 'free'; attract(S.map.id); showScreen('maps'); });
+$('btnKoHome').addEventListener('click', () => { attract('office'); showScreen('title'); });
+$('btnClean').addEventListener('click', () => { Snd.ensure(); cleanFloor(); });
 
 // ---------------------------------------------------------
 // 7. 메인 루프
@@ -1441,5 +1540,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // 테스트용으로 상태를 밖에서 볼 수 있게 열어둠
-window.__game = { S, startGame, hitPart, bossGeom, caught, itemPx, itemHandPx };
+window.__game = { S, startGame, hitPart, bossGeom, caught, itemPx, itemHandPx, cleanFloor, faint };
 })();
