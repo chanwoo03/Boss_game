@@ -107,6 +107,20 @@ const Snd = (() => {
     ach: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.1), i * 90)),   // 빠바바밤
     sweep: () => { noise(0.25, 0.16, 3200); setTimeout(() => noise(0.2, 0.12, 2400), 140); },   // 빗자루 쓱싹
     uhoh: () => { tone(500, 0.18, 'triangle', 0.12, 260); setTimeout(() => tone(760, 0.22, 'triangle', 0.12, 120), 170); },   // 띠용? (돌아보기 시작)
+    // 주변 사물 소리
+    env(k) {
+      switch (k) {
+        case 'wind':     noise(1.7, 0.16, 900); setTimeout(() => noise(1.2, 0.1, 1700), 300); break;                      // 쏴아아
+        case 'beam':     tone(2600, 0.6, 'sine', 0.05, 500); noise(0.05, 0.12, 4000); break;                              // 찌잉
+        case 'fall':     tone(1300, 0.45, 'sine', 0.07, -800); break;                                                     // 휘이익
+        case 'alarm':    for (let i = 0; i < 11; i++) setTimeout(() => tone(i % 2 ? 1760 : 2093, 0.1, 'square', 0.05), i * 110); break;   // 따르르릉
+        case 'feedback': tone(1500, 1.1, 'sawtooth', 0.04, 900); tone(3000, 1.1, 'sine', 0.03, -200); break;            // 삐-익
+        case 'howl':     tone(900, 1.1, 'sine', 0.08, 1700); tone(1800, 0.9, 'sine', 0.035, 900); break;                // 삐이이잉
+        case 'music':    for (let i = 0; i < 6; i++) setTimeout(() => {                                                    // 쿵쿵 + 멜로디
+                           tone(70, 0.18, 'sine', 0.35, -30); noise(0.05, 0.2, 300); tone([523, 659, 784, 659, 880, 1047][i], 0.15, 'square', 0.05);
+                         }, i * 220); break;
+      }
+    },
     ctx: () => ac,
     toggle() { muted = !muted; Music.setMuted(muted); return muted; }
   };
@@ -473,7 +487,8 @@ function drawBoss(c) {
   c.save();
   const stage = fz ? 1 : mentalStage();
   const step = Math.sin(b.walkT * 9) * b.walk;                       // 걷는 중: 통통 + 좌우로 살짝 기울기
-  c.translate(g.x + b.kx * g.s + (stage === 3 ? Math.sin(S.t * 45) * 1.5 : 0), g.y - Math.abs(step) * 5 * g.s);
+  const shiver = (stage === 3 ? Math.sin(S.t * 45) * 1.5 : 0) + (b.coldT > 0 ? Math.sin(S.t * 70) * 2.5 : 0);   // 3단계, 추울 때: 덜덜 떪
+  c.translate(g.x + b.kx * g.s + shiver, g.y - Math.abs(step) * 5 * g.s);
   c.rotate(ang + step * 0.035);                                      // 3단계: 덜덜 떪
   c.scale(g.s * (1 + b.sq * 0.6), g.s * (1 - b.sq) * (fz ? 1 : 1 + Math.sin(S.t * 2.2) * 0.008));   // 맞으면 찌그러짐, 평소엔 숨쉬기
   if (fz) { c.translate(fz.x, fz.y); c.rotate(fz.rot); }
@@ -511,6 +526,12 @@ function drawBoss(c) {
   if (b.wetT > 0) {                                                  // 물풍선 맞고 흠뻑: 물방울이 뚝뚝
     c.fillStyle = 'rgba(116,192,252,.8)';
     for (let i = 0; i < 4; i++) { const yy = ((S.t * 120 + i * 37) % 110); circ(c, -40 + i * 26, -200 + yy, 3); }
+  }
+  if (b.coldT > 0 && !fz) {                                         // 에어컨 바람: 머리에 서리가 내려앉음
+    c.globalAlpha = clamp(b.coldT, 0, 1) * 0.85; c.fillStyle = '#e7f5ff';
+    ell(c, 0, -268, 44, 11); ell(c, -26, -262, 14, 8); ell(c, 24, -263, 16, 8);
+    c.fillStyle = '#a5d8ff'; for (let i = -2; i <= 2; i++) { c.beginPath(); c.moveTo(i * 15 - 4, -262); c.lineTo(i * 15 + 4, -262); c.lineTo(i * 15, -248 + (i % 2) * 4); c.fill(); }
+    c.globalAlpha = 1;
   }
   if (b.starT > 0) for (let i = 0; i < 3; i++) {                    // 머리 위 별
     const a = S.t * 5 + i * 2.1;
@@ -727,6 +748,7 @@ const S = {
   combo: 0, comboT: 0, comboPop: 0, maxCombo: 0,   // 연속 명중 콤보
   punchStreak: 0, lastPunch: -9, shake: 0, overTimer: 0, flash: 0, handKick: 0,
   heads: 0, dmgTools: {}, newAch: [], toasts: [],   // 도전 과제용 기록
+  envFx: [], envCd: {}, envUsed: {},  // 주변 사물: 진행 중인 효과, 남은 대기 시간, 이번 판에 쓴 것
   beat: 0, bpm: 120,                 // 음악 박자 시계 (박자 단위로 흐르는 시간)
   song: 'sneaky'                     // 지금 나오는 곡 (music.js 의 SONGS 이름)
 };
@@ -735,7 +757,8 @@ function newBoss() {
   return { state: 'free', timer: 0, facing: 'front', expr: 'normal', exprT: 0, wobA: 0, wobT: 9,
            say: null, pain: 0, caughtT: 0, wet: 0, suspicious: false, sayCd: 3, starT: 0,
            ox: 0, tx: 0, paceT: 2, walk: 0, walkT: 0, stun: 0,   // 좌우로 걷기
-           sq: 0, kx: 0, lastHurt: -9, stuck: [] };               // 맞을 때 찌그러짐, 밀림, 붙은 포스트잇
+           sq: 0, kx: 0, lastHurt: -9, stuck: [],                 // 맞을 때 찌그러짐, 밀림, 붙은 포스트잇
+           coldT: 0, lastTool: null };                            // 에어컨 바람에 덜덜, 마지막으로 멘탈을 깎은 도구
 }
 function say(text, dur) { S.boss.say = { text, t: dur || 1.3 }; }
 function floatText(text, x, y, color) { S.floats.push({ text, x, y, life: 1, color: color || '#ffd43b' }); }
@@ -745,7 +768,7 @@ function hurtMental(amount, tool) {
   const b = S.boss;
   if (S.mode !== 'free' || b.state === 'fainted') return;
   b.pain = Math.min(100, b.pain + amount); b.lastHurt = S.t;
-  if (tool) S.dmgTools[tool] = true;                                 // 도전 과제(물총만/손가락 욕만)용
+  if (tool) { S.dmgTools[tool] = true; b.lastTool = tool; }         // 도전 과제(물총만/손가락 욕만/주변 사물로 마무리)용
   if (b.pain >= 100) faint();
 }
 function faint() {
@@ -757,6 +780,7 @@ function faint() {
   const used = Object.keys(S.dmgTools);
   if (used.length === 1 && used[0] === 'watergun') unlock('waterKo');
   if (used.length === 1 && used[0] === 'finger') unlock('fingerKo');
+  if (b.lastTool === 'env') unlock('envKo');
   S.down = false; S.fingerHeld = false; S.shake = 8;
   Snd.ko();
 }
@@ -916,7 +940,7 @@ function addScore(n, x, y) {
 }
 
 // ---- 맞았을 때 반응 (두 모드 공통) ----
-function reactHit(part, force, x, y, tool) {
+function reactHit(part, force, x, y, tool, pain) {               // pain: 멘탈 깎는 양을 직접 정할 때 (주변 사물)
   const b = S.boss, heavy = force >= 3;
   b.wobA = (heavy ? 0.24 : 0.07 + force * 0.03) * (Math.random() < 0.5 ? -1 : 1); b.wobT = 0;
   b.sq = 0.05 + force * 0.035;                                       // 맞는 순간 찌그러졌다가 돌아옴 (무거울수록 크게)
@@ -928,7 +952,7 @@ function reactHit(part, force, x, y, tool) {
   let kind = heavy ? 'heavy' : part;
   if (S.mode === 'free') {
     const P = CFG.free.pain;
-    hurtMental((heavy ? P.heavy : part === 'head' ? P.head : P.body) * comboMult(), tool);
+    hurtMental((pain || (heavy ? P.heavy : part === 'head' ? P.head : P.body)) * comboMult(), tool);
     if (b.state === 'fainted') { S.hits++; S.lastHitAt = S.t; Snd.hit(force); return; }   // 이번 한 방에 기절 → 기절 연출이 우선
     const st = mentalStage();                                         // 멘탈이 낮을수록 애원하는 대사
     if (st === 3 && Math.random() < 0.7) kind = 'hit3';
@@ -1112,6 +1136,229 @@ function addMark(x, y, m) {
   if (S.marks.length > 14) S.marks.shift();
 }
 
+// ---- 주변 사물 (맵의 env): 배경 그림 속 물건이 대신 공격해 줌 ----
+// 물건 그림은 배경 이미지(bg.png)에서 rect 부분을 잘라 씀 → 따로 이미지가 필요 없음
+// 종류(kind): wind 찬바람 / blast 시끄러운 소리 / beam 눈부신 빛 (멀리서 괴롭힘, 항상 맞음)
+//             fly 날아가서 머리에 / drop 바로 아래로 떨어짐 (상대가 아래에 있어야 맞음)
+function envList() {
+  if (!S.map || !S.map.env || !Assets.get(`${S.map.id}/bg`)) return [];
+  return S.map.env.filter(e => !e.modes || e.modes.includes(S.mode));
+}
+function envAt(x, y) {                                               // (x, y)에 있는 주변 사물 (가장자리 6px 여유)
+  return envList().find(e => {
+    const [rx, ry, rw, rh] = e.rect;
+    return x >= rx - 6 && x <= rx + rw + 6 && y >= ry - 6 && y <= ry + rh + 6;
+  }) || null;
+}
+function envCenter(e) { return { x: e.rect[0] + e.rect[2] / 2, y: e.rect[1] + e.rect[3] / 2 }; }
+function envFrom(e) { return e.from ? { x: e.from[0], y: e.from[1] } : envCenter(e); }
+function bossHead() { const g = bossGeom(); return { x: g.x + S.boss.kx * g.s, y: g.y - 224 * g.s, s: g.s }; }
+// 배경에서 rect 부분을 잘라서 (cx, cy)를 가운데로 k배, rot만큼 돌려 그림
+function drawEnvSprite(c, e, cx, cy, k, rot) {
+  const img = Assets.get(`${S.map.id}/bg`);
+  if (!img) return;
+  const [rx, ry, rw, rh] = e.rect, sx = img.width / W, sy = img.height / H;
+  c.save(); c.translate(cx, cy); if (rot) c.rotate(rot); c.scale(k, k);
+  c.drawImage(img, rx * sx, ry * sy, rw * sx, rh * sy, -rw / 2, -rh / 2, rw, rh);
+  c.restore();
+}
+
+function useEnv(e) {
+  const cd = S.envCd[e.id] || 0;
+  if (cd > 0) { floatText(`${Math.ceil(cd)}초 뒤에 다시`, envCenter(e).x, e.rect[1] + e.rect[3] + 34, '#ced4da'); Snd.thud(); return; }
+  S.envCd[e.id] = e.cd;
+  S.envUsed[e.id] = true;
+  if (envList().every(v => S.envUsed[v.id])) unlock('envAll');
+  const c = envCenter(e), fx = { e, t: 0, tick: 0, done: false, x: c.x, y: c.y, x0: c.x, y0: c.y, rot: 0 };
+  if (e.kind === 'fly') { fx.dur = 0.55; Snd.whoosh(); }
+  else if (e.kind === 'drop') { fx.vy = -40; fx.spin = rand(0.6, 1.2) * (Math.random() < 0.5 ? -1 : 1); Snd.env('fall'); }
+  else {                                                             // 바람/소리/빛: 시작하자마자 맞은 것으로 침
+    fx.dur = e.kind === 'wind' ? 1.8 : e.kind === 'beam' ? 1.5 : 1.4;
+    Snd.env(e.kind === 'blast' ? e.snd : e.kind);
+    const h = bossHead();
+    envReact(e, h.x, h.y);
+    if (e.kind === 'wind') { S.boss.coldT = 3.5; floatText('덜덜덜', h.x - 110 * h.s, h.y + 30 * h.s, '#a5d8ff'); }
+  }
+  S.envFx.push(fx);
+}
+// 바람/소리/빛에 당함: 콤보, 대사, 점수 (멘탈은 updateEnv 에서 조금씩 깎음)
+function envReact(e, x, y) {
+  const b = S.boss;
+  if (b.state === 'caught' || b.state === 'fainted') return;
+  registerHit(x, y); S.hits++; S.lastHitAt = S.t;
+  b.wobA = 0.09 * (Math.random() < 0.5 ? -1 : 1); b.wobT = 0; b.stun = 1.6;
+  if (S.mode === 'free') { b.expr = e.kind === 'beam' ? 'hurt' : 'shocked'; b.exprT = 1.8; }
+  say(pick(e.lines), 1.7);
+  envScore(e, x, y);
+}
+function envScore(e, x, y) {
+  if (S.mode !== 'score') return;
+  addScore(Math.round(e.points * (1 + level() * 0.1) * comboMult()), x, y - 30);
+  if (Math.random() < e.alert) toAlerted(rand(0.7, 1.0));            // 사고처럼 보여서 물건보다 덜 들킴
+}
+// 날아간 / 떨어진 물건이 머리에 맞음
+function envImpact(fx, x, y) {
+  const e = fx.e, b = S.boss;
+  const P = o => S.parts.push(Object.assign({ x, y, g: 800, life: 0.8, max: 0.8, vx: 0, vy: 0 }, o));
+  reactHit('head', e.force, x, y, 'env', e.pain);
+  if (b.state !== 'fainted') say(pick(e.lines), 1.7);
+  envScore(e, x, y);
+  if (e.fx === 'water') {                                            // 물통: 물이 콸콸, 흠뻑 젖음
+    for (let i = 0; i < 34; i++) P({ type: 'dot', vx: rand(-300, 300), vy: rand(-380, 40), size: rand(4, 8), color: '#74c0fc' });
+    addMark(x, y + 30 * bossGeom().s, { type: 'stain', color: '#74c0fc', r: 34 }); b.wetT = 5;
+  } else if (e.fx === 'chalk') {                                     // 칠판지우개: 분필 가루 펑, 머리가 하얘짐
+    for (let i = 0; i < 12; i++) P({ type: 'puff', x: x + rand(-24, 24), y: y + rand(-20, 16), vx: rand(-70, 70), vy: rand(-70, 10), g: 0,
+                                     size: rand(10, 18), grow: 40, color: 'rgba(250,250,245,.9)', life: 1.1, max: 1.1 });
+    addMark(x, y - 20 * bossGeom().s, { type: 'stain', color: '#f8f9fa', r: 30 });
+  } else if (e.fx === 'howl') {                                      // 마이크: 하울링 소리 고리
+    for (let i = 0; i < 4; i++) P({ type: 'ring', r: 20 + i * 26, vr: 260, g: 0, life: 0.6, max: 0.6, color: '#ff8787' });
+    Snd.env('howl');
+  } else envBreak(fx, x, y);                                         // 액자: 와장창
+  if (e.snd) Snd.mat(e.snd);
+  if (e.kind === 'fly') S.parts.push({ type: 'envsprite', e, x, y, vx: rand(-160, 160), vy: -260, g: 1100, rot: fx.rot, spin: rand(-8, 8), life: 0.9, max: 0.9 });
+}
+function envBreak(fx, x, y) {                                        // 액자가 깨짐: 나무틀 + 유리 조각 + 종이
+  for (let i = 0; i < 9; i++) S.parts.push({ type: 'rect', x, y, vx: rand(-260, 260), vy: rand(-340, -80), g: 900, rot: rand(0, 6), spin: rand(-12, 12),
+                                             w: rand(14, 26), h: 6, color: '#7a4a2a', life: 0.9, max: 0.9 });
+  for (let i = 0; i < 10; i++) S.parts.push({ type: 'rect', x, y, vx: rand(-300, 300), vy: rand(-360, -60), g: 900, rot: rand(0, 6), spin: rand(-14, 14),
+                                              w: rand(6, 12), h: rand(6, 12), color: 'rgba(225,243,255,.9)', edge: 'rgba(150,190,220,.9)', life: 0.8, max: 0.8 });
+  S.parts.push({ type: 'rect', x, y, vx: rand(-60, 60), vy: -200, g: 140, flutter: true, rot: 0, spin: rand(-3, 3), w: 46, h: 30, color: '#fffdf5', edge: '#adb5bd', life: 1.6, max: 1.6 });
+  Snd.mat('crash');
+}
+
+function updateEnv(dt) {
+  for (const id in S.envCd) S.envCd[id] = Math.max(0, S.envCd[id] - dt);
+  const b = S.boss, alive = b.state !== 'caught' && b.state !== 'fainted', g = bossGeom(), h = bossHead();
+  S.envFx.forEach(fx => {
+    const e = fx.e;
+    fx.t += dt;
+    if (e.kind === 'fly') {                                          // 포물선으로 머리를 향해 (걸어가도 따라감)
+      const k = clamp(fx.t / fx.dur, 0, 1);
+      fx.x = lerp(fx.x0, h.x, k); fx.y = lerp(fx.y0, h.y, k) - 110 * Math.sin(Math.PI * k); fx.rot += dt * 9;
+      if (k >= 1) {
+        fx.done = true;
+        if (alive) envImpact(fx, h.x, h.y);
+        else S.parts.push({ type: 'envsprite', e, x: fx.x, y: fx.y, vx: 0, vy: 0, g: 1100, rot: fx.rot, spin: 4, life: 0.9, max: 0.9 });
+      }
+    } else if (e.kind === 'drop') {                                  // 중력으로 떨어짐. 머리 높이를 지날 때 바로 아래에 있으면 맞음
+      fx.vy += 1500 * dt; fx.y += fx.vy * dt; fx.rot += fx.spin * dt;
+      const bottom = fx.y + e.rect[3] / 2;
+      if (!fx.passed && bottom >= g.y - 276 * g.s) {
+        fx.passed = true;
+        if (alive && Math.abs(fx.x - h.x) < e.rect[2] / 2 + 20 * g.s) { fx.done = true; envImpact(fx, fx.x, h.y - 40 * g.s); return; }
+      }
+      if (bottom >= g.y + 8) {                                       // 바닥에 떨어져 깨짐 = 빗나감
+        fx.done = true; envBreak(fx, fx.x, g.y); breakCombo();
+        if (S.mode === 'score' && b.state === 'working' && Math.random() < 0.5) toAlerted(0.5);   // 큰 소리라 더 잘 들킴
+      }
+    } else {                                                         // 바람/소리/빛: 지속 시간 동안
+      if (fx.t >= fx.dur || !alive) { fx.done = true; return; }
+      fx.tick -= dt;
+      if (fx.tick <= 0) { fx.tick = 0.25; hurtMental(e.pain * 0.25 / fx.dur * comboMult(), 'env'); }
+      const s = envFrom(e);
+      if (e.kind === 'wind') {
+        for (let i = 0; i < 2; i++) {                                // 바람 줄기 + 눈송이
+          const x0 = s.x + rand(-55, 55), tx = h.x + rand(-80, 80) * h.s, ty = h.y + rand(-30, 170) * h.s, T = rand(0.35, 0.5);
+          S.parts.push({ type: 'streak', x: x0, y: s.y, vx: (tx - x0) / T, vy: (ty - s.y) / T, g: 0, life: T, max: T });
+        }
+        if (Math.random() < dt * 14) S.parts.push({ type: 'star', x: s.x + rand(-60, 60), y: s.y, vx: rand(-40, 40) + (h.x - s.x) * 0.8, vy: rand(120, 200),
+                                                    g: 0, life: 1.1, max: 1.1, size: rand(4, 7), color: '#e7f5ff' });
+      } else if (e.kind === 'blast') {
+        fx.ring = (fx.ring || 0) - dt;
+        if (fx.ring <= 0) {                                          // 상대 쪽으로 퍼지는 소리 고리
+          fx.ring = 0.13;
+          const color = e.snd === 'alarm' ? '#ffd43b' : e.snd === 'music' ? '#b197fc' : '#ff8787';
+          S.parts.push({ type: 'ring', x: s.x, y: s.y, vx: 0, vy: 0, r: 14, vr: 520, ang: Math.atan2(h.y - s.y, h.x - s.x), g: 0, life: 0.6, max: 0.6, color });
+          if (e.snd === 'music') {                                   // 음표가 날아감
+            const T = 0.6;
+            S.parts.push({ type: 'note', ch: pick(['♪', '♫', '♬']), x: s.x, y: s.y, vx: (h.x + rand(-40, 40) - s.x) / T, vy: (h.y + rand(-50, 50) - s.y) / T,
+                           g: 0, life: T, max: T, color: pick(['#b197fc', '#ffd43b', '#63e6be']) });
+          }
+        }
+      }
+    }
+  });
+  S.envFx = S.envFx.filter(f => !f.done);
+  b.coldT = Math.max(0, (b.coldT || 0) - dt);
+  if (b.coldT > 0 && alive && Math.random() < dt * 3) {              // 추워서 입김이 나옴
+    S.parts.push({ type: 'puff', x: h.x + 14 * h.s, y: h.y + 26 * h.s, vx: rand(10, 40), vy: rand(-30, -10), g: 0,
+                   size: 6, grow: 18, color: 'rgba(240,248,255,.8)', life: 0.8, max: 0.8 });
+  }
+}
+
+// 배경 바로 위 (상대보다 뒤): 날아간 물건 자리의 빈 벽, 소리 나는 물건이 덜덜 떨림
+function drawEnvBack(c) {
+  envList().forEach(e => {
+    const cd = S.envCd[e.id] || 0;
+    if ((e.kind === 'fly' || e.kind === 'drop') && cd > 0 && e.patch) {
+      c.globalAlpha = clamp(cd / 0.4, 0, 1);                         // 다시 쓸 수 있을 때쯤 제자리에 스르륵 돌아옴
+      e.patch.forEach(([x, y, w, h, col]) => { c.fillStyle = col; c.fillRect(x, y, w, h); });
+      if (e.kind === 'drop') { c.fillStyle = '#5c4a3a'; circ(c, e.rect[0] + e.rect[2] / 2, e.rect[1] + 4, 3); }   // 남은 못
+      c.globalAlpha = 1;
+    }
+  });
+  S.envFx.forEach(fx => {
+    if (fx.e.kind !== 'blast') return;
+    const ce = envCenter(fx.e);
+    drawEnvSprite(c, fx.e, ce.x + rand(-2.5, 2.5), ce.y + rand(-2, 2), 1.05 + Math.sin(S.t * 40) * 0.03, rand(-0.05, 0.05));
+  });
+}
+// 상대 앞: 날아가는/떨어지는 물건, 빔 빛줄기
+function drawEnvFront(c) {
+  S.envFx.forEach(fx => {
+    const e = fx.e;
+    if (e.kind === 'fly' || e.kind === 'drop') drawEnvSprite(c, e, fx.x, fx.y, e.kind === 'fly' ? 1 + 0.15 * Math.sin(Math.PI * clamp(fx.t / fx.dur, 0, 1)) : 1, fx.rot);
+    else if (e.kind === 'beam') {
+      const s = envFrom(e), h = bossHead(), k = clamp(fx.t / 0.15, 0, 1) * clamp((fx.dur - fx.t) / 0.25, 0, 1);
+      const a = k * (0.55 + Math.sin(S.t * 50) * 0.1), wdt = 52 * h.s;
+      const grd = c.createLinearGradient(s.x, s.y, h.x, h.y);
+      grd.addColorStop(0, `rgba(255,255,255,${a})`); grd.addColorStop(1, `rgba(255,226,110,${a * 0.75})`);
+      c.fillStyle = grd;
+      c.beginPath(); c.moveTo(s.x - 5, s.y); c.lineTo(s.x + 5, s.y); c.lineTo(h.x + wdt, h.y + 10); c.lineTo(h.x - wdt, h.y - 10); c.closePath(); c.fill();
+      const glow = c.createRadialGradient(h.x, h.y, 0, h.x, h.y, 70 * h.s);
+      glow.addColorStop(0, `rgba(255,255,255,${k * 0.95})`); glow.addColorStop(1, 'rgba(255,255,220,0)');
+      c.fillStyle = glow; circ(c, h.x, h.y, 70 * h.s);
+    }
+  });
+}
+// 주변 사물 안내: 마우스를 올리면 점선 테두리 + 이름, 쓸 수 있으면 가끔 반짝, 못 쓰면 남은 시간
+function drawEnvUI() {
+  const list = envList(), b = S.boss;
+  if (!list.length || b.state === 'caught' || b.state === 'fainted') return;
+  const aim = S.mode === 'free' || S.standAmt > 0.6;
+  const hov = aim && !hitPart(S.mx, S.my) ? envAt(S.mx, S.my) : null;
+  list.forEach((e, i) => {
+    const [x, y, w, h] = e.rect, cd = S.envCd[e.id] || 0;
+    if (e === hov) {
+      ctx.save(); ctx.setLineDash([7, 5]); ctx.lineDashOffset = -S.t * 24; ctx.lineWidth = 3;
+      ctx.strokeStyle = cd > 0 ? '#adb5bd' : '#ffd43b';
+      ctx.beginPath(); ctx.roundRect(x - 6, y - 6, w + 12, h + 12, 8); ctx.stroke(); ctx.restore();
+      const label = cd > 0 ? `${e.name} · ${Math.ceil(cd)}초 뒤에` : `${e.name} · ${e.verb}`;
+      ctx.font = `17px ${FONT}`;
+      const tw = ctx.measureText(label).width + 22, lx = clamp(x + w / 2, tw / 2 + 6, W - tw / 2 - 6), ly = y + h + 12;
+      ctx.fillStyle = cd > 0 ? 'rgba(52,58,64,.92)' : 'rgba(27,27,27,.9)';
+      ctx.beginPath(); ctx.roundRect(lx - tw / 2, ly, tw, 28, 14); ctx.fill();
+      ctx.fillStyle = cd > 0 ? '#ced4da' : '#ffe066'; ctx.textAlign = 'center'; ctx.fillText(label, lx, ly + 20);
+    } else if (cd > 0) {                                             // 남은 시간 (시계 모양)
+      const cx = x + w - 2, cy = y + 2;
+      ctx.fillStyle = 'rgba(27,27,27,.6)'; circ(ctx, cx, cy, 9);
+      ctx.fillStyle = 'rgba(206,212,218,.9)'; ctx.beginPath(); ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (cd / e.cd)); ctx.closePath(); ctx.fill();
+    } else {                                                         // 쓸 수 있음: 3.5초마다 반짝
+      const ph = (S.t + i * 1.2) % 3.5;
+      if (ph < 0.7) sparkle(ctx, x + w - 4, y + 4, 11 * Math.sin(ph / 0.7 * Math.PI));
+    }
+  });
+}
+function sparkle(c, x, y, r) {                                       // 네 갈래 반짝이
+  if (r <= 0.5) return;
+  c.fillStyle = '#fff9db'; c.strokeStyle = 'rgba(240,140,0,.9)'; c.lineWidth = 1.5;
+  c.beginPath();
+  c.moveTo(x, y - r); c.lineTo(x + r * 0.25, y - r * 0.25); c.lineTo(x + r, y); c.lineTo(x + r * 0.25, y + r * 0.25);
+  c.lineTo(x, y + r); c.lineTo(x - r * 0.25, y + r * 0.25); c.lineTo(x - r, y); c.lineTo(x - r * 0.25, y - r * 0.25);
+  c.closePath(); c.fill(); c.stroke();
+}
+
 // ---- 게임 시작 / 끝 ----
 function bestKey() { return `bossgame.best.${S.map.id}`; }
 function loadBest() { try { return Number(localStorage.getItem(bestKey())) || 0; } catch (e) { return 0; } }
@@ -1123,6 +1370,7 @@ function startGame(mode, mapId) {
   S.tools = ['fist', ...S.map.items, 'watergun', 'finger'];        // 두 모드 모두 16개
   S.tool = 0;
   S.proj = []; S.parts = []; S.floats = []; S.marks = []; S.punchFx = null; S.drops = []; S.floor = [];
+  S.envFx = []; S.envCd = {}; S.envUsed = {};
   S.score = 0; S.playTime = 0; S.hits = 0; S.lastHitAt = S.t; S.fingerBank = 0; S.used = {};
   S.combo = 0; S.comboT = 0; S.maxCombo = 0; S.punchStreak = 0; S.heads = 0; S.dmgTools = {}; S.newAch = []; S.flash = 0;
   S.boss = newBoss(); S.grab = null; S.standing = false; S.down = false; S.fingerHeld = false; S.paused = false;
@@ -1173,6 +1421,7 @@ function koScreen() {
 function attract(mapId) {
   S.mode = 'free'; S.map = CFG.maps.find(m => m.id === mapId) || CFG.maps[0];
   S.boss = newBoss(); S.grab = null; S.standAmt = 1; S.proj = []; S.parts = []; S.floats = []; S.marks = []; S.drops = []; S.floor = [];
+  S.envFx = []; S.envCd = {};
 }
 
 // ---- 매 프레임 상태 갱신 ----
@@ -1273,6 +1522,9 @@ function update(dt) {
     }
   }
 
+  // 주변 사물
+  if (playing) updateEnv(dt);
+
   // 날아가는 물건
   S.proj.forEach(p => { p.p += dt / p.dur; p.rot += p.spin * dt; if (p.p >= 1) { p.dead = true; resolveThrow(p); } });
   S.proj = S.proj.filter(p => !p.dead);
@@ -1306,6 +1558,7 @@ function update(dt) {
     }
     if (p.flutter) { p.vx *= Math.exp(-dt * 2.5); p.vy = Math.min(p.vy, 90); p.x += Math.sin(p.life * 9) * 40 * dt; }   // 종이/잎: 하늘하늘
     if (p.grow) p.size += p.grow * dt;                               // 가루 연기: 퍼짐
+    if (p.vr) p.r += p.vr * dt;                                      // 소리 고리: 커짐
     p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
     if (p.rot !== undefined) p.rot += p.spin * dt;
   });
@@ -1358,6 +1611,7 @@ function draw() {
   if (S.shake > 0) ctx.translate(rand(-S.shake, S.shake), rand(-S.shake, S.shake));
   if (lifted) ctx.translate(0, 26);                                  // 멱살 잡혀서 들어 올려짐 → 화면이 아래로
   drawBackground(ctx, S.map);
+  if (playing) drawEnvBack(ctx);
   if (!isCaught || !S.grab.self) drawBoss(ctx);
   S.floor.forEach(f => {                                             // 바닥에 쌓인 물건 (그림자 + 물건)
     ctx.fillStyle = 'rgba(0,0,0,.18)'; ell(ctx, f.x, f.shadowY, f.size * 0.45, Math.max(3, f.size * 0.08));
@@ -1365,6 +1619,7 @@ function draw() {
   });
   S.drops.forEach(d => drawItem(ctx, d.id, d.x, d.y, d.size, d.rot));
   drawFrontProp(ctx, S.map);
+  if (playing) drawEnvFront(ctx);
 
   // 날아가는 물건: 막 던졌을 때(눈앞)는 엄폐물 앞에, 멀어지면 엄폐물 뒤에 그림
   const drawProj = near => S.proj.forEach(p => {
@@ -1398,6 +1653,7 @@ function draw() {
     const k = 1 - S.punchFx.t / 0.25;
     drawHandShape(ctx, 'fist', S.punchFx.x, S.punchFx.y + 30, 0.7 + k * 0.6);
   }
+  if (playing && !isCaught) drawEnvUI();
   if (playing && !isCaught && (S.mode === 'free' || S.standAmt > 0.6) && curTool() !== 'finger') drawCrosshair();
 
   if (b.say && !(isCaught && S.grab.self)) {
@@ -1518,7 +1774,18 @@ function drawPart(c, p) {
       if (p.edge) { c.strokeStyle = p.edge; c.lineWidth = 1; c.strokeRect(-p.w / 2, -p.h / 2, p.w, p.h); }
     }
     c.restore();
-  } else drawItem(c, p.id, p.x, p.y, p.size, p.rot);
+  } else if (p.type === 'ring') {                                   // 소리 고리 (ang 이 있으면 그 방향으로만 퍼지는 호)
+    c.strokeStyle = p.color; c.lineWidth = 5; c.beginPath();
+    if (p.ang === undefined) c.arc(p.x, p.y, p.r, 0, Math.PI * 2); else c.arc(p.x, p.y, p.r, p.ang - 0.5, p.ang + 0.5);
+    c.stroke();
+  } else if (p.type === 'streak') {                                  // 바람 줄기
+    c.strokeStyle = 'rgba(231,245,255,.75)'; c.lineWidth = 3; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * 0.07, p.y - p.vy * 0.07); c.stroke(); c.lineCap = 'butt';
+  } else if (p.type === 'note') {                                    // 음표
+    c.font = `28px ${FONT}`; c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = '#1b1b1b';
+    c.strokeText(p.ch, p.x, p.y); c.fillStyle = p.color; c.fillText(p.ch, p.x, p.y);
+  } else if (p.type === 'envsprite') drawEnvSprite(c, p.e, p.x, p.y, 1, p.rot);   // 맞고 떨어지는 주변 사물
+  else drawItem(c, p.id, p.x, p.y, p.size, p.rot);
   c.globalAlpha = 1;
 }
 
@@ -1555,10 +1822,10 @@ function drawToasts() {
 }
 
 function drawCrosshair() {
-  const over = !!hitPart(S.mx, S.my), x = S.mx, y = S.my;
+  const over = !!hitPart(S.mx, S.my), x = S.mx, y = S.my, env = !over && envAt(x, y);
   ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.55)';
   ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.stroke();
-  ctx.lineWidth = 2.5; ctx.strokeStyle = over ? '#ff4d4d' : '#fff';
+  ctx.lineWidth = 2.5; ctx.strokeStyle = over ? '#ff4d4d' : env ? '#ffd43b' : '#fff';
   ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2);
   ctx.moveTo(x - 24, y); ctx.lineTo(x - 8, y); ctx.moveTo(x + 8, y); ctx.lineTo(x + 24, y);
   ctx.moveTo(x, y - 24); ctx.lineTo(x, y - 8); ctx.moveTo(x, y + 8); ctx.lineTo(x, y + 24);
@@ -1591,6 +1858,10 @@ cv.addEventListener('pointermove', setMouse);
 cv.addEventListener('pointerdown', e => {
   if (S.screen !== 'play' || S.paused || S.boss.state === 'caught' || S.boss.state === 'fainted') return;
   Snd.ensure(); setMouse(e);
+  if (S.mode === 'free') {                                           // 주변 사물을 누르면 그 사물이 대신 공격 (상대 몸이 앞에 있으면 상대가 먼저)
+    const env = !hitPart(S.mx, S.my) && envAt(S.mx, S.my);
+    if (env) { useEnv(env); return; }
+  }
   try { cv.setPointerCapture(e.pointerId); } catch (err) { /* 무시 */ }
   S.down = true;
   S.sprayCounted = false;   // 물총: 한 번 누를 때마다 명중 횟수 1번만 셈
@@ -1609,7 +1880,9 @@ function release(e, cancelled) {
   if (S.mode === 'score') {
     // 완전히 일어선 상태에서 손을 떼야 던져짐 (살짝 클릭으로는 못 던짐)
     if (!cancelled && S.standAmt >= 0.9 && S.boss.state !== 'caught') {
-      if (isItem(curTool())) throwItem(curTool(), S.mx, S.my);
+      const env = !hitPart(S.mx, S.my) && envAt(S.mx, S.my);
+      if (env) useEnv(env);                                          // 주변 사물 (도구와 상관없이)
+      else if (isItem(curTool())) throwItem(curTool(), S.mx, S.my);
       else if (curTool() === 'fist') punch(S.mx, S.my);
     }
     S.standing = false;
@@ -1828,5 +2101,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // 테스트용으로 상태를 밖에서 볼 수 있게 열어둠
-window.__game = { S, startGame, hitPart, bossGeom, caught, itemPx, itemHandPx, cleanFloor, faint, unlock, achDone };
+window.__game = { S, startGame, hitPart, bossGeom, caught, itemPx, itemHandPx, cleanFloor, faint, unlock, achDone, useEnv, envList, envAt, bossHead };
 })();

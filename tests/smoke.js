@@ -99,6 +99,33 @@ fs.mkdirSync(SHOTS, { recursive: true });
   check(cm >= 4, `연달아 맞히면 콤보가 오름 (최고 ${cm}콤보)`);
   const ach = await page.evaluate(() => window.__game.achDone());
   check(!!ach.firstKo, `도전 과제 저장됨 (첫 K.O.: ${!!ach.firstKo})`);
+  // 주변 사물: 배경의 물건을 클릭하면 대신 공격 (들고 있는 물건은 안 던짐), 쓰고 나면 기다려야 함
+  const at = async (x, y) => page.mouse.move(cb.x + x / 960 * cb.w, cb.y + y / 600 * cb.h);
+  await page.evaluate(() => { window.__game.startGame('free', 'office'); const S = window.__game.S; S.boss.stun = 99; S.tool = S.tools.indexOf('pen'); });
+  await at(779, 151); await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(150);
+  const e1 = await page.evaluate(() => { const S = window.__game.S; return { cd: S.envCd.clock || 0, proj: S.proj.length, hits: S.hits, fx: S.envFx.length }; });
+  check(e1.cd > 0 && e1.proj === 0 && e1.hits === 1, `주변 사물(벽시계) 클릭 → 알람 공격, 볼펜은 안 던짐 (대기 ${e1.cd.toFixed(1)}초, 명중 ${e1.hits})`);
+  await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(100);
+  const e2 = await page.evaluate(() => window.__game.S.envFx.length);
+  check(e2 <= e1.fx, `대기 시간 중에는 다시 못 씀 (진행 중 효과 ${e2}개)`);
+  await at(780, 228); await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(800);
+  const e3 = await page.evaluate(() => { const S = window.__game.S; return { hits: S.hits, wet: S.boss.wetT }; });
+  check(e3.hits === 2 && e3.wet > 0, `정수기 물통이 날아가 머리에 맞고 젖음 (명중 ${e3.hits})`);
+  await page.screenshot({ path: path.join(SHOTS, 'env-office.png'), clip });
+  // 떨어지는 액자: 상대가 바로 아래에 없으면 빗나감 / 점수 모드에서는 안 나옴
+  await page.evaluate(() => { window.__game.startGame('free', 'classroom'); window.__game.S.boss.stun = 99; });
+  await at(628, 97); await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(900);
+  const e4 = await page.evaluate(() => ({ cd: window.__game.S.envCd.frame || 0, hits: window.__game.S.hits }));
+  check(e4.cd > 0 && e4.hits === 0, `급훈 액자: 상대가 아래에 없으면 바닥에 떨어져 빗나감 (명중 ${e4.hits})`);
+  const e5 = await page.evaluate(() => { window.__game.startGame('score', 'classroom'); return window.__game.envList().map(e => e.id).join(','); });
+  check(!e5.includes('frame'), `점수 모드 교실에는 액자가 없음 (${e5})`);
+  // 점수 모드: 일어서서 주변 사물 위에서 손을 떼면 작동 + 점수
+  await page.evaluate(() => { window.__game.startGame('score', 'lecture'); window.__game.S.boss.timer = 9; });
+  await at(495, 55); await page.mouse.down(); await page.waitForTimeout(400); await page.mouse.up(); await page.waitForTimeout(200);
+  const e6 = await page.evaluate(() => ({ score: window.__game.S.score, cd: window.__game.S.envCd.projector || 0 }));
+  check(e6.cd > 0 && e6.score > 0, `점수 모드: 일어서서 빔프로젝터 → 점수 ${e6.score}`);
+  await page.screenshot({ path: path.join(SHOTS, 'env-lecture-score.png'), clip });
+
   await page.evaluate(() => window.__game.startGame('free', 'office')); await page.keyboard.press('Escape'); await page.click('#btnPauseHome');
   await page.click('#btnAch'); await page.waitForTimeout(200);
   const achN = await page.$$eval('#achList li', l => l.length);

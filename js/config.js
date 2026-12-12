@@ -34,7 +34,17 @@ window.GAME_CONFIG = {
   },
 
   // ---------------------------------------------------------
-  // 맵 3개
+  // 주변 사물 (맵의 env): 배경 그림 속 물건을 클릭하면 대신 공격해 줌. 쓰고 나면 cd초 동안 다시 못 씀
+  //  rect:  배경 그림에서 그 물건이 있는 곳 [x, y, 너비, 높이] (960×600 기준). 클릭 범위이자 잘라 쓸 부분
+  //  kind:  wind 찬바람 / blast 시끄러운 소리 / beam 눈부신 빛 / fly 날아가서 머리에 / drop 바로 아래로 떨어짐
+  //  from:  바람, 소리, 빛이 나오는 점    fx(fly): water 물 / chalk 분필 가루 / howl 하울링
+  //  patch: 물건이 날아간 동안 빈 벽을 칠할 색 [[x, y, 너비, 높이, 색], ...]
+  //  pain:  자유 모드 멘탈 깎는 양, points: 점수 모드 점수, alert: 점수 모드에서 눈치챌 확률
+  //  modes: 이 모드에서만 나옴 (없으면 둘 다). lines: 당했을 때 대사
+  //  배경 그림(bg.png)이 없으면 주변 사물은 나오지 않음 (그림에서 잘라 쓰기 때문)
+  // ---------------------------------------------------------
+  // ---------------------------------------------------------
+  // 맵 4개
   //  bossPos: 상사가 서 있는 위치 (x, 발 위치 y, 크기 배율)
   //  items:   이 맵에서 던질 수 있는 물건 (아래 items의 id)
   //  boss:    코드로 그릴 때 쓰는 캐릭터 색상/머리 모양 (이미지를 넣으면 무시됨)
@@ -48,6 +58,18 @@ window.GAME_CONFIG = {
       music: { score: 'sneaky', free: 'happy' },      // 이 맵의 기본 곡
       coverLine: 0.09,                          // 파티션 윗선 높이 비율
       items: ['paper', 'pen', 'postit', 'stapler', 'mouse', 'calculator', 'coffee', 'cupnoodle', 'binder', 'shoe', 'plant', 'keyboard'],
+      env: [                                    // 주변 사물 (배경 그림 속 물건을 클릭)
+        { id: 'ac', name: '에어컨', verb: '찬바람 최대로', kind: 'wind', rect: [424, 47, 120, 34], from: [484, 80],
+          pain: 10, points: 220, cd: 12, alert: 0.2,
+          lines: ['으으, 누가 에어컨을 이렇게 세게 틀었어!', '이, 이가 덜덜 떨리네...', '여기가 사무실이야 냉동실이야!'] },
+        { id: 'bottle', name: '정수기 물통', verb: '물통 날리기', kind: 'fly', fx: 'water', snd: 'splash', force: 3,
+          rect: [759, 204, 43, 48], patch: [[759, 203, 44, 48, '#f2e0ce']],
+          pain: 14, points: 300, cd: 14, alert: 0.3,
+          lines: ['으악! 물통이 왜 날아와!', '푸핫! 생수통을 머리로 받았어...', '내 머리가 정수기냐!'] },
+        { id: 'clock', name: '벽시계', verb: '알람 울리기', kind: 'blast', snd: 'alarm', rect: [737, 108, 86, 86], from: [779, 151],
+          pain: 9, points: 200, cd: 10, alert: 0.25,
+          lines: ['아이고 귀야! 웬 알람이야!', '벌써 퇴근 시간인가?! ...아니잖아!', '시계 누가 맞춰 놨어!!'] }
+      ],
       boss: { suit: '#3b4a5a', tie: '#c0392b', skin: '#f1c6a0', hair: 'bald', hairColor: '#3a2e28', glasses: true },
       lines: {
         faint: ['사직서... 내 서랍에...', '으... 회의... 취소...', '...(털썩)']
@@ -61,6 +83,19 @@ window.GAME_CONFIG = {
       music: { score: 'baroque', free: 'chip' },      // 이 맵의 기본 곡
       coverLine: 0.515,                         // 엄폐물 이미지에서 숨는 기준선(책상 윗면)의 높이 비율
       items: ['chalk', 'plane', 'triangle', 'ruler', 'eraser', 'balloon', 'milk', 'rollbook', 'ball', 'lunchbox', 'slipper', 'textbook', 'globe'],
+      env: [
+        { id: 'speaker', name: '교실 스피커', verb: '방송 최대 볼륨', kind: 'blast', snd: 'feedback', rect: [864, 62, 46, 58], from: [887, 92],
+          pain: 9, points: 200, cd: 10, alert: 0.25,
+          lines: ['으악! 방송 소리 왜 이렇게 커!', '마이크 테스트는 방송실에서 해!!', '귀, 귀가 멍해...'] },
+        { id: 'eraser', name: '칠판지우개', verb: '날리기', kind: 'fly', fx: 'chalk', snd: 'soft', force: 2,
+          rect: [658, 293, 56, 27], patch: [[658, 290, 56, 21, '#123d2e'], [658, 311, 56, 2, '#111111'], [658, 313, 56, 2, '#ffbc66'], [658, 315, 56, 2, '#f1a24c'], [658, 317, 56, 3, '#efad62']],
+          pain: 11, points: 260, cd: 10, alert: 0.3,
+          lines: ['콜록콜록! 분필 가루!', '내 머리가 하얘졌잖아!', '칠판지우개는 칠판에 쓰라고!'] },
+        { id: 'frame', name: '급훈 액자', verb: '아래에 오면 떨어뜨리기', kind: 'drop', force: 3, modes: ['free'],   // 상대가 바로 아래에 있을 때만 맞음 (점수 모드에선 안 지나가서 뺌)
+          rect: [563, 62, 131, 70], patch: [[565, 63, 128, 69, '#f4d7b9']],
+          pain: 16, points: 320, cd: 14, alert: 0.4,
+          lines: ['아이고! 급훈이 떨어졌어!', '오늘도... 조금 더 아프네...', '액자 못 누가 박았어!'] }
+      ],
       caughtAction: 'paper',                    // 들키면 멱살 대신 종이를 쾅 (grab = 멱살)
       paper: { title: '반성문', sub: '학년      반      이름:', stamp: '10장' },   // 내려놓는 종이 모양
       caughtResult: '반성문 쓰는 중...',
@@ -85,6 +120,19 @@ window.GAME_CONFIG = {
       faintStyle: 'desk',                       // 기절하면 옆으로 눕지 않고 책상에 엎드림 (누우면 책상에 가려서 안 보임)
       coverLine: 0.515,                             // 이 선 아래는 짝꿍 책상이라 맞아도 빗나감
       items: ['pencil', 'rubber', 'plane', 'ruler', 'milk', 'balloon', 'pencase', 'ball', 'lunchbox', 'slipper', 'textbook', 'bag'],
+      env: [
+        { id: 'frame', name: '급훈 액자', verb: '떨어뜨리기', kind: 'drop', force: 3,     // 짝꿍 머리 바로 위
+          rect: [563, 62, 131, 70], patch: [[565, 63, 128, 69, '#f4d7b9']],
+          pain: 16, points: 320, cd: 14, alert: 0.4,
+          lines: ['으악! 급훈이 내 머리에!', '오늘도 조금 더 성장... 혹이 성장했어!', '아 진짜 뭐야!'] },
+        { id: 'eraser', name: '칠판지우개', verb: '날리기', kind: 'fly', fx: 'chalk', snd: 'soft', force: 2,
+          rect: [263, 293, 57, 27], patch: [[263, 290, 57, 21, '#123d2e'], [263, 311, 57, 2, '#111111'], [263, 313, 57, 2, '#ffbc66'], [263, 315, 57, 2, '#f1a24c'], [263, 317, 57, 3, '#efad62']],
+          pain: 11, points: 260, cd: 10, alert: 0.3,
+          lines: ['콜록! 야, 분필 가루!', '머리 하얘졌잖아!', '누가 지우개 던졌어?!'] },
+        { id: 'clock', name: '벽시계', verb: '알람 울리기', kind: 'blast', snd: 'alarm', rect: [752, 59, 98, 100], from: [801, 108],
+          pain: 9, points: 200, cd: 10, alert: 0.25,
+          lines: ['아 깜짝이야! 시계가 왜 울려!', '종 친 줄 알았잖아!', '귀 아파!'] }
+      ],
       boss: { suit: '#22305a', tie: '#b03030', skin: '#f6d2b0', hair: 'student', hairColor: '#2a211c', glasses: false, young: true },
       tattle: { teacher: 'classroom' },         // 들키면 이 맵의 선생님이 와서 잡아감
       lines: {
@@ -116,6 +164,18 @@ window.GAME_CONFIG = {
       music: { score: 'baroque', free: 'swing' },      // 이 맵의 기본 곡
       coverLine: 0.51,                          // 강의실 책상 윗면 높이 비율
       items: ['paper', 'pen', 'plane', 'report', 'calculator', 'mouse', 'energy', 'americano', 'cupnoodle', 'majorbook', 'umbrella', 'laptop'],
+      env: [
+        { id: 'projector', name: '빔프로젝터', verb: '눈에 쏘기', kind: 'beam', rect: [437, 28, 95, 44], from: [495, 49],
+          pain: 10, points: 220, cd: 12, alert: 0.2,
+          lines: ['으윽, 눈부셔! 빔 누가 건드렸나!', '앞이 안 보여! 출석 못 부르겠네!', '내 눈! 내 눈!'] },
+        { id: 'mic', name: '교탁 마이크', verb: '날리기', kind: 'fly', fx: 'howl', snd: 'metal', force: 2,
+          rect: [765, 203, 54, 58], patch: [[765, 202, 55, 58, '#ffe2c6']],
+          pain: 12, points: 260, cd: 12, alert: 0.3,
+          lines: ['아이고! 마이크가 날아다니네!', '삐이이익! 하울링...!', '마이크 테스트 아니라고!'] },
+        { id: 'speaker', name: '강의실 스피커', verb: '음악 최대 볼륨', kind: 'blast', snd: 'music', rect: [738, 72, 40, 60], from: [758, 102],
+          pain: 9, points: 200, cd: 10, alert: 0.25,
+          lines: ['무슨 음악을 이렇게 크게 틀어!', '강의실이 클럽이냐!', '귀, 귀가...!'] }
+      ],
       caughtAction: 'paper',
       paper: { title: '성적표', sub: '학번:                이름:', grade: 'F' },
       caughtResult: 'F 학점 받았다...',
@@ -231,7 +291,9 @@ window.GAME_CONFIG = {
     { id: 'clean10',   name: '깔끔쟁이',      desc: '바닥 치우기 10번 (누적)' },
     { id: 'score3k',   name: '프로 땡땡이',   desc: '점수 모드 3,000점' },
     { id: 'score10k',  name: '전설의 직원',   desc: '점수 모드 10,000점' },
-    { id: 'survive60', name: '투명 인간',     desc: '점수 모드에서 60초 버티기' }
+    { id: 'survive60', name: '투명 인간',     desc: '점수 모드에서 60초 버티기' },
+    { id: 'envKo',     name: '사고였어요',    desc: '주변 사물로 마지막 한 방 날려 기절시키기' },
+    { id: 'envAll',    name: '인테리어 활용', desc: '한 판에 그 맵의 주변 사물 모두 써 보기' }
   ],
 
   // 점수 모드 규칙
