@@ -54,6 +54,7 @@
             <button type="button" class="big" id="btnFree">자유 모드<small>모든 도구로 마음껏</small></button>
             <button type="button" class="big alt" id="btnScore">점수 모드<small>들키지 말고 몰래</small></button>
           </div>
+          <button type="button" class="ghost achbtn" id="btnAch">🏆 도전 과제 <span id="achCount">0/16</span></button>
           <p class="tiny" id="assetInfo"></p>
         </div>
       </section>
@@ -117,6 +118,15 @@
         </div>
       </section>
 
+      <!-- 도전 과제 목록 -->
+      <section class="screen" id="scr-ach" hidden>
+        <div class="note wide">
+          <h2 id="achTitle">도전 과제</h2>
+          <ul class="achlist" id="achList"></ul>
+          <button type="button" class="ghost" id="btnAchBack">← 처음으로</button>
+        </div>
+      </section>
+
       <!-- 자유 모드: 멘탈 0% → 기절 -->
       <section class="screen" id="scr-ko" hidden>
         <div class="note">
@@ -128,6 +138,7 @@
             <div><small>최단 기록</small><b id="koBest">-</b></div>
           </div>
           <p class="newrec" id="koNew" hidden>최단 기록!</p>
+          <p class="achline" id="koAch" hidden></p>
           <p class="tiny" id="koInfo"></p>
           <div class="btns">
             <button type="button" class="big" id="btnKoRetry">새 게임</button>

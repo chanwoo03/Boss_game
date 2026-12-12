@@ -75,10 +75,11 @@
 같은 그림체. [물건] 하나만, 가운데에 크게. 투명 배경, 정사각형 1024x1024.
 ```
 
+> 테이프, 과자봉지, 무선이어폰, 발표 리모컨, 삼각김밥, 텀블러는 게임 화면에서 뭔지 알아보기 어려워서 게임에서 뺐습니다. 다시 만들 필요 없어요.
+
 | → 파일 | [물건] | 쓰는 맵 |
 |---|---|---|
 | `items/postit.png` | 노란 포스트잇 한 묶음 | 사무실 |
-| `items/tape.png` | 투명 스카치테이프 롤 | 사무실 |
 | `items/calculator.png` | 회색 사무용 계산기 | 사무실 |
 | `items/cupnoodle.png` | 빨간 컵라면 (뚜껑이 반쯤 열림) | 사무실 |
 | `items/binder.png` | 파란색 두꺼운 서류 파일철 | 사무실 |
@@ -90,14 +91,9 @@
 | `items/ball.png` | 파랑 노랑 흰색 배구공 | 교실, 옆자리 |
 | `items/lunchbox.png` | 하늘색 플라스틱 도시락통 | 교실, 옆자리 |
 | `items/globe.png` | 받침대가 있는 지구본 | 교실 |
-| `items/snack.png` | 빨간 과자 봉지, **실제 상표 말고 '바삭칩' 같은 가상의 과자 이름** | 옆자리 |
 | `items/bag.png` | 남색 학생 책가방 | 옆자리 |
-| `items/airpods.png` | 흰색 무선 이어폰 케이스 | 강의실 |
-| `items/clicker.png` | 검은색 발표용 리모컨 (빨간 레이저 버튼) | 강의실 |
 | `items/report.png` | 스테이플러로 찍은 과제 레포트 종이 묶음 | 강의실 |
-| `items/kimbap.png` | 편의점 삼각김밥 | 강의실 |
 | `items/energy.png` | 검은색과 연두색의 에너지 드링크 캔 | 강의실 |
-| `items/tumbler.png` | 은색 스테인리스 텀블러 | 강의실 |
 | `items/americano.png` | 빨대 꽂힌 아이스 아메리카노 플라스틱 컵 | 강의실 |
 | `items/majorbook.png` | 엄청 두꺼운 보라색 전공 서적 | 강의실 |
 | `items/umbrella.png` | 접힌 분홍색 장우산 (손잡이가 J자) | 강의실 |

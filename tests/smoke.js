@@ -31,8 +31,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
     for (const mode of ['free', 'score']) {
       await page.evaluate(([m, id]) => window.__game.startGame(m, id), [mode, id]);
       await page.waitForTimeout(500);
-      const n = await page.evaluate(() => window.__game.S.tools.length);
-      check(n === 16, `${id}/${mode}: 도구 ${n}개 (16개여야 함)`);
+      const [n, want] = await page.evaluate(() => [window.__game.S.tools.length, window.__game.S.map.items.length + 3]);
+      check(n === want && n <= 16, `${id}/${mode}: 도구 ${n}개 (물건 + 주먹/물총/손가락 욕 = ${want}, 단축키 16개 이하)`);
       await page.screenshot({ path: path.join(SHOTS, `${id}-${mode}.png`), clip });
     }
     // 들켰을 때 → 게임 오버 화면까지
@@ -64,7 +64,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
   // 던진 물건이 바닥에 떨어져 쌓이는지
   await page.evaluate(() => { const S = window.__game.S; S.tool = S.tools.indexOf('keyboard'); });
   const cb = await page.$eval('canvas', c => { const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
-  await page.mouse.move(cb.x + 520 / 960 * cb.w, cb.y + 140 / 600 * cb.h);
+  const head = await page.evaluate(() => { const S = window.__game.S; S.boss.stun = 99; const g = window.__game.bossGeom(); return { x: g.x, y: g.y - 224 * g.s }; });   // 걷지 않게 멈추고 머리 위치
+  await page.mouse.move(cb.x + head.x / 960 * cb.w, cb.y + head.y / 600 * cb.h);
   await page.mouse.down(); await page.mouse.up();
   await page.waitForTimeout(2000);
   const fl = await page.evaluate(() => window.__game.S.floor.length);
@@ -77,7 +78,8 @@ fs.mkdirSync(SHOTS, { recursive: true });
 
   // 자유 모드: 멘탈 0% → 기절 → 결과 화면 → 새 게임
   await page.evaluate(() => { const S = window.__game.S; S.boss.pain = 99; S.tool = S.tools.indexOf('keyboard'); });
-  await page.mouse.move(cb.x + 520 / 960 * cb.w, cb.y + 140 / 600 * cb.h);
+  const head2 = await page.evaluate(() => { const S = window.__game.S; S.boss.stun = 99; const g = window.__game.bossGeom(); return { x: g.x, y: g.y - 224 * g.s }; });
+  await page.mouse.move(cb.x + head2.x / 960 * cb.w, cb.y + head2.y / 600 * cb.h);
   await page.mouse.down(); await page.mouse.up();
   await page.waitForTimeout(1200);
   check(await page.evaluate(() => window.__game.S.boss.state) === 'fainted', '멘탈 0%가 되면 기절');
@@ -87,6 +89,21 @@ fs.mkdirSync(SHOTS, { recursive: true });
   await page.click('#btnKoRetry'); await page.waitForTimeout(300);
   const re = await page.evaluate(() => [window.__game.S.screen, window.__game.S.boss.state, window.__game.S.boss.pain]);
   check(re[0] === 'play' && re[1] !== 'fainted' && re[2] === 0, `새 게임 버튼으로 다시 시작 (${re.join(', ')})`);
+
+  // 콤보와 도전 과제
+  await page.evaluate(() => { window.__game.startGame('free', 'office'); const S = window.__game.S; S.boss.stun = 99; S.tool = S.tools.indexOf('pen'); });
+  const g3 = await page.evaluate(() => { const g = window.__game.bossGeom(); return { x: g.x, y: g.y - 150 * g.s }; });
+  for (let i = 0; i < 4; i++) { await page.mouse.move(cb.x + g3.x / 960 * cb.w, cb.y + g3.y / 600 * cb.h); await page.mouse.down(); await page.mouse.up(); await page.waitForTimeout(250); }
+  await page.waitForTimeout(250);
+  const cm = await page.evaluate(() => window.__game.S.maxCombo);
+  check(cm >= 4, `연달아 맞히면 콤보가 오름 (최고 ${cm}콤보)`);
+  const ach = await page.evaluate(() => window.__game.achDone());
+  check(!!ach.firstKo, `도전 과제 저장됨 (첫 K.O.: ${!!ach.firstKo})`);
+  await page.evaluate(() => window.__game.startGame('free', 'office')); await page.keyboard.press('Escape'); await page.click('#btnPauseHome');
+  await page.click('#btnAch'); await page.waitForTimeout(200);
+  const achN = await page.$$eval('#achList li', l => l.length);
+  check(achN === await page.evaluate(() => window.GAME_CONFIG.achievements.length), `도전 과제 화면에 ${achN}개 표시`);
+  await page.screenshot({ path: path.join(SHOTS, 'achievements.png'), clip });
 
   check(errors.length === 0, `자바스크립트 오류 없음 ${errors.length ? JSON.stringify(errors) : ''}`);
   await browser.close();

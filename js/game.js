@@ -86,6 +86,25 @@ const Snd = (() => {
       tone(520, 0.9, 'triangle', 0.16, -380);
       setTimeout(() => { tone(1320, 0.5, 'sine', 0.12); tone(1980, 0.5, 'sine', 0.06); }, 750);
     },
+    // 물건 재질마다 다른 부딪힘 소리 (config.js 의 snd)
+    mat(k) {
+      switch (k) {
+        case 'paper':   noise(0.12, 0.14, 4200); break;                                         // 바스락
+        case 'plastic': tone(1400, 0.05, 'square', 0.05); noise(0.06, 0.16, 2600); break;       // 딱
+        case 'metal':   tone(880, 0.35, 'sine', 0.1); tone(1397, 0.28, 'sine', 0.06); break;    // 땡
+        case 'can':     tone(1250, 0.2, 'sine', 0.08); tone(1870, 0.15, 'sine', 0.05); noise(0.05, 0.12, 3000); break;   // 깡
+        case 'book':    noise(0.09, 0.38, 420); tone(110, 0.14, 'sine', 0.25, -40); break;      // 퍽 (둔탁)
+        case 'splash':  noise(0.28, 0.24, 1300); noise(0.12, 0.12, 3600); break;               // 철퍽
+        case 'slap':    noise(0.06, 0.5, 3300); break;                                          // 짝!
+        case 'crash':   noise(0.3, 0.3, 2800); setTimeout(() => noise(0.16, 0.2, 5200), 60); break;   // 와장창
+        case 'ball':    tone(240, 0.24, 'sine', 0.26, 340); break;                              // 뽀잉
+        case 'twang':   tone(196, 0.45, 'triangle', 0.13, -24); tone(203, 0.45, 'triangle', 0.08, -30); break;   // 띠용~ (자가 떨림)
+        case 'click':   tone(2300, 0.03, 'square', 0.05); noise(0.03, 0.1, 5000); break;        // 톡
+        case 'soft':    noise(0.08, 0.22, 700); break;                                          // 폭
+      }
+    },
+    combo: n => tone(520 + Math.min(n, 30) * 30, 0.09, 'triangle', 0.09),                      // 콤보가 오를수록 음이 높아짐
+    ach: () => [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.1), i * 90)),   // 빠바바밤
     sweep: () => { noise(0.25, 0.16, 3200); setTimeout(() => noise(0.2, 0.12, 2400), 140); },   // 빗자루 쓱싹
     uhoh: () => { tone(500, 0.18, 'triangle', 0.12, 260); setTimeout(() => tone(760, 0.22, 'triangle', 0.12, 120), 170); },   // 띠용? (돌아보기 시작)
     ctx: () => ac,
@@ -420,7 +439,7 @@ function drawFace(c, expr, hx, hy, t) {
 }
 
 // 상사 위치
-function bossGeom() { const p = S.map.bossPos; return { x: p.x, y: p.y, s: p.scale }; }
+function bossGeom() { const p = S.map.bossPos; return { x: p.x + (S.boss ? S.boss.ox : 0), y: p.y, s: p.scale }; }
 
 // 클릭한 곳이 상사의 머리인지 몸인지 판정
 function hitPart(px, py) {
@@ -453,8 +472,10 @@ function drawBoss(c) {
   const ang = b.wobA * Math.sin(b.wobT * 16) * Math.exp(-b.wobT * 3.2);   // 휘청거림
   c.save();
   const stage = fz ? 1 : mentalStage();
-  c.translate(g.x + (stage === 3 ? Math.sin(S.t * 45) * 1.5 : 0), g.y); c.rotate(ang);   // 3단계: 덜덜 떪
-  c.scale(g.s, g.s * (fz ? 1 : 1 + Math.sin(S.t * 2.2) * 0.008));   // 숨쉬기 (기절하면 멈춤)
+  const step = Math.sin(b.walkT * 9) * b.walk;                       // 걷는 중: 통통 + 좌우로 살짝 기울기
+  c.translate(g.x + b.kx * g.s + (stage === 3 ? Math.sin(S.t * 45) * 1.5 : 0), g.y - Math.abs(step) * 5 * g.s);
+  c.rotate(ang + step * 0.035);                                      // 3단계: 덜덜 떪
+  c.scale(g.s * (1 + b.sq * 0.6), g.s * (1 - b.sq) * (fz ? 1 : 1 + Math.sin(S.t * 2.2) * 0.008));   // 맞으면 찌그러짐, 평소엔 숨쉬기
   if (fz) { c.translate(fz.x, fz.y); c.rotate(fz.rot); }
   let expr = b.expr;                                                 // 멘탈이 떨어지면 평소 표정이 바뀜
   if (b.facing === 'front' && expr === 'normal' && stage >= 2) expr = stage === 3 ? 'cry' : 'worried';
@@ -471,9 +492,26 @@ function drawBoss(c) {
       c.save(); c.translate(m.lx, m.ly); c.rotate(0.6);
       c.fillStyle = '#f0c896'; rr(c, -14, -5, 28, 10, 4); c.rotate(-1.2); rr(c, -14, -5, 28, 10, 4);
       c.restore();
+    } else if (m.type === 'stain') {                                 // 액체 얼룩 + 흘러내림
+      c.globalAlpha *= 0.6; c.fillStyle = m.color;
+      ell(c, m.lx, m.ly, m.r, m.r * 0.7); ell(c, m.lx + m.r * 0.6, m.ly - m.r * 0.3, m.r * 0.4, m.r * 0.35);
+      const drip = Math.min(1, (14 - m.life) / 2);
+      c.fillRect(m.lx - m.r * 0.4, m.ly, 4, m.r * 1.1 * drip); c.fillRect(m.lx + m.r * 0.3, m.ly, 3.5, m.r * 0.7 * drip);
+    } else if (m.type === 'print') {                                 // 신발 자국
+      c.save(); c.translate(m.lx, m.ly); c.rotate(m.rot); c.globalAlpha *= 0.55; c.fillStyle = '#5c4a3a';
+      ell(c, 0, -8, 11, 15); ell(c, 0, 14, 8, 9);
+      c.fillStyle = 'rgba(255,255,255,.35)'; for (let i = -14; i < 0; i += 5) c.fillRect(-8, i, 16, 1.5);
+      c.restore();
+    } else if (m.type === 'ink') {                                   // 잉크 점
+      c.fillStyle = 'rgba(28,126,214,.75)'; circ(c, m.lx, m.ly, 4); circ(c, m.lx + 6, m.ly + 3, 2); circ(c, m.lx - 4, m.ly + 5, 1.5);
     } else { c.fillStyle = 'rgba(120,60,160,.55)'; ell(c, m.lx, m.ly, 11, 8); }
     c.globalAlpha = 1;
   });
+  b.stuck.forEach(st => drawItem(c, 'postit', st.lx, st.ly, 30, st.rot + Math.sin(S.t * 3 + st.ph) * 0.06));   // 붙은 포스트잇 (살랑)
+  if (b.wetT > 0) {                                                  // 물풍선 맞고 흠뻑: 물방울이 뚝뚝
+    c.fillStyle = 'rgba(116,192,252,.8)';
+    for (let i = 0; i < 4; i++) { const yy = ((S.t * 120 + i * 37) % 110); circ(c, -40 + i * 26, -200 + yy, 3); }
+  }
   if (b.starT > 0) for (let i = 0; i < 3; i++) {                    // 머리 위 별
     const a = S.t * 5 + i * 2.1;
     star(c, Math.cos(a) * 48, -282 + Math.sin(a) * 12, 10, '#ffd43b');
@@ -593,8 +631,6 @@ function drawItemMore(c, id) {
       c.fillStyle = '#dee2e6'; for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) c.fillRect(-9 + k * 6.5, -3 + r * 5, 5, 3.6); break;
     case 'cupnoodle': poly([[-14, -12], [14, -12], [11, 18], [-11, 18]], '#fff'); c.fillStyle = '#e03131'; c.fillRect(-13, -4, 26, 11);
       c.fillStyle = '#e9ecef'; ell(c, 0, -13, 15, 4); txt('라면', 0, 4, 7, '#fff'); break;
-    case 'tape': c.fillStyle = '#ced4da'; circ(c, 0, 0, 17); c.fillStyle = '#f8f9fa'; circ(c, 0, 0, 8);
-      c.fillStyle = 'rgba(220,235,255,.95)'; c.fillRect(12, -3, 10, 7); break;
     case 'plant': c.fillStyle = '#2f9e44'; ell(c, -7, -8, 7, 12); ell(c, 7, -10, 7, 12); ell(c, 0, -15, 6, 11);
       poly([[-12, 2], [12, 2], [9, 19], [-9, 19]], '#c2703d'); c.fillStyle = '#a0522d'; c.fillRect(-13, 0, 26, 5); break;
     case 'shoe': c.fillStyle = '#212529'; c.beginPath(); c.moveTo(-20, 8); c.lineTo(-18, -6); c.quadraticCurveTo(-8, -10, 0, -4);
@@ -615,24 +651,15 @@ function drawItemMore(c, id) {
       c.fillStyle = '#1c7ed6'; for (let i = -16; i < 16; i += 4) c.fillRect(i, 14, 1, 3); break;
     case 'bag': c.strokeStyle = '#364fc7'; c.lineWidth = 4; c.beginPath(); c.arc(0, -12, 8, Math.PI, 0); c.stroke();
       c.fillStyle = '#364fc7'; rr(c, -16, -12, 32, 30, 8); c.fillStyle = '#4c6ef5'; rr(c, -12, 0, 24, 14, 4); break;
-    case 'snack': poly([[-14, -18], [14, -18], [16, 18], [-16, 18]], '#f03e3e'); c.fillStyle = '#ffd43b'; circ(c, 0, 0, 9); txt('과자', 0, 3, 7, '#c92a2a'); break;
     case 'americano': poly([[-12, -12], [12, -12], [9, 18], [-9, 18]], 'rgba(255,255,255,.7)'); poly([[-11, -6], [11, -6], [9, 17], [-9, 17]], '#3b1f0e');
       c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(-6, -4, 6, 6); c.fillRect(2, 3, 6, 6); c.fillStyle = 'rgba(255,255,255,.85)'; ell(c, 0, -13, 13, 3);
       c.fillStyle = '#2b8a3e'; c.fillRect(3, -22, 3, 10); break;
-    case 'tumbler': c.fillStyle = '#868e96'; rr(c, -10, -16, 20, 34, 5); c.fillStyle = '#212529'; rr(c, -11, -20, 22, 7, 3);
-      c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(-6, -10, 3, 22); break;
     case 'majorbook': c.fillStyle = '#5f3dc4'; rr(c, -17, -19, 34, 38, 2); c.fillStyle = '#f8f9fa'; c.fillRect(13, -17, 4, 34);
       c.fillStyle = '#ffd43b'; c.fillRect(-13, -10, 22, 3); txt('전공', -2, 7, 8, '#fff'); break;
     case 'laptop': c.fillStyle = '#adb5bd'; rr(c, -18, -16, 36, 25, 3); c.fillStyle = '#1c7ed6'; c.fillRect(-15, -13, 30, 19);
       poly([[-18, 9], [18, 9], [22, 15], [-22, 15]], '#ced4da'); break;
-    case 'airpods': c.fillStyle = '#f8f9fa'; rr(c, -13, -11, 26, 22, 10); c.strokeStyle = '#adb5bd'; c.lineWidth = 1.5;
-      c.beginPath(); c.moveTo(-13, -3); c.lineTo(13, -3); c.stroke(); c.fillStyle = '#adb5bd'; circ(c, 0, 4, 1.6); break;
-    case 'clicker': c.fillStyle = '#343a40'; rr(c, -6, -18, 12, 36, 6); c.fillStyle = '#e03131'; circ(c, 0, -10, 3);
-      c.fillStyle = '#868e96'; rr(c, -3, -3, 6, 5, 2); rr(c, -3, 5, 6, 5, 2); break;
     case 'energy': c.fillStyle = '#212529'; c.fillRect(-9, -15, 18, 32); poly([[3, -10], [-5, 2], [0, 2], [-3, 12], [6, -2], [1, -2]], '#94d82d');
       c.fillStyle = '#ced4da'; ell(c, 0, -15, 9, 3); break;
-    case 'kimbap': poly([[0, -17], [18, 15], [-18, 15]], '#f8f9fa'); c.fillStyle = '#212529'; c.fillRect(-8, 2, 16, 13);
-      c.fillStyle = '#e03131'; c.fillRect(-18, 11, 36, 4); break;
     case 'report': c.fillStyle = '#dee2e6'; c.fillRect(-11, -15, 28, 36); c.fillStyle = '#fff'; c.fillRect(-14, -18, 28, 36);
       c.fillStyle = '#adb5bd'; for (let y = -4; y < 14; y += 5) c.fillRect(-10, y, 20, 1.5); c.fillStyle = '#495057'; c.fillRect(-12, -21, 4, 8);
       txt('REPORT', 0, -9, 5, '#1c7ed6'); break;
@@ -697,32 +724,94 @@ const S = {
   boss: null, proj: [], parts: [], floats: [], marks: [], punchFx: null, used: {},
   drops: [], floor: [],              // 떨어지는 중인 물건, 바닥에 쌓인 물건
   score: 0, best: 0, playTime: 0, t: 0, paused: false, hits: 0, lastHitAt: 0,
-  combo: 0, lastPunch: -9, shake: 0, overTimer: 0,
+  combo: 0, comboT: 0, comboPop: 0, maxCombo: 0,   // 연속 명중 콤보
+  punchStreak: 0, lastPunch: -9, shake: 0, overTimer: 0, flash: 0, handKick: 0,
+  heads: 0, dmgTools: {}, newAch: [], toasts: [],   // 도전 과제용 기록
   beat: 0, bpm: 120,                 // 음악 박자 시계 (박자 단위로 흐르는 시간)
   song: 'sneaky'                     // 지금 나오는 곡 (music.js 의 SONGS 이름)
 };
 
 function newBoss() {
   return { state: 'free', timer: 0, facing: 'front', expr: 'normal', exprT: 0, wobA: 0, wobT: 9,
-           say: null, pain: 0, caughtT: 0, wet: 0, suspicious: false, sayCd: 3, starT: 0 };
+           say: null, pain: 0, caughtT: 0, wet: 0, suspicious: false, sayCd: 3, starT: 0,
+           ox: 0, tx: 0, paceT: 2, walk: 0, walkT: 0, stun: 0,   // 좌우로 걷기
+           sq: 0, kx: 0, lastHurt: -9, stuck: [] };               // 맞을 때 찌그러짐, 밀림, 붙은 포스트잇
 }
 function say(text, dur) { S.boss.say = { text, t: dur || 1.3 }; }
 function floatText(text, x, y, color) { S.floats.push({ text, x, y, life: 1, color: color || '#ffd43b' }); }
 function curTool() { return S.tools[S.tool]; }
 // 자유 모드: 멘탈 깎기. 0%가 되면 기절
-function hurtMental(amount) {
+function hurtMental(amount, tool) {
   const b = S.boss;
   if (S.mode !== 'free' || b.state === 'fainted') return;
-  b.pain = Math.min(100, b.pain + amount);
+  b.pain = Math.min(100, b.pain + amount); b.lastHurt = S.t;
+  if (tool) S.dmgTools[tool] = true;                                 // 도전 과제(물총만/손가락 욕만)용
   if (b.pain >= 100) faint();
 }
 function faint() {
   const b = S.boss;
   b.state = 'fainted'; b.faintT = 0; b.expr = 'dizzy'; b.exprT = 999; b.starT = 999;
   b.wobA = 0; b.faintLine = line('faint'); say(b.faintLine, 2.4);
+  unlock('firstKo');
+  if (S.playTime <= 20) unlock('speedKo');
+  const used = Object.keys(S.dmgTools);
+  if (used.length === 1 && used[0] === 'watergun') unlock('waterKo');
+  if (used.length === 1 && used[0] === 'finger') unlock('fingerKo');
   S.down = false; S.fingerHeld = false; S.shake = 8;
   Snd.ko();
 }
+// ---- 콤보: 연달아 맞히면 오름. window 초 안에 다음 명중이 없거나 빗나가면 끊김 ----
+function comboMult() { const C = CFG.combo; return Math.min(C.max, 1 + C.step * Math.max(0, S.combo - 1)); }
+function registerHit(x, y) {
+  const C = CFG.combo;
+  S.combo++; S.comboT = S.mode === 'score' ? C.scoreWindow : C.window; S.comboPop = 1;
+  S.maxCombo = Math.max(S.maxCombo, S.combo);
+  if (S.combo >= 2) Snd.combo(S.combo);
+  if (S.combo >= 10) unlock('combo10');
+  if (S.combo >= 25) unlock('combo25');
+  if (S.combo > 0 && S.combo % 10 === 0) floatText(`${S.combo} 콤보!!`, W / 2, 150, '#ff922b');   // 10, 20, 30...
+}
+function breakCombo() {
+  if (S.combo >= 5) floatText('콤보 끊김...', 150, 160, '#adb5bd');
+  S.combo = 0; S.comboT = 0;
+}
+
+// ---- 도전 과제: 달성 기록은 브라우저에 저장 ----
+const ACH_KEY = 'bossgame.ach';
+function achDone() { try { return JSON.parse(localStorage.getItem(ACH_KEY)) || {}; } catch (e) { return {}; } }
+function unlock(id) {
+  if (S.screen !== 'play' && S.screen !== 'ko') return;             // 메뉴 뒤 배경 화면에서는 안 셈
+  const done = achDone();
+  if (done[id]) return;
+  const a = CFG.achievements.find(v => v.id === id);
+  if (!a) return;
+  done[id] = Date.now();
+  try { localStorage.setItem(ACH_KEY, JSON.stringify(done)); } catch (e) { /* 저장 불가 */ }
+  S.newAch.push(a.name);
+  S.toasts.push({ a, t: 0 });
+  Snd.ach();
+}
+function bumpStat(key) {                                            // 누적 횟수 (바닥 치우기 등)
+  let n = 0; try { n = (Number(localStorage.getItem(key)) || 0) + 1; localStorage.setItem(key, String(n)); } catch (e) { n = 0; }
+  return n;
+}
+
+// ---- 자유 모드: 좌우로 왔다 갔다 (맵의 pace 범위 안에서) ----
+function updatePace(b, dt) {
+  const range = S.map.pace || 0;
+  b.walk = 0;
+  if (S.mode !== 'free' || !range || b.state === 'fainted' || S.screen !== 'play') return;
+  b.stun = Math.max(0, b.stun - dt); b.paceT -= dt;
+  if (b.paceT <= 0) {                                                // 새 목적지 (가끔은 제자리)
+    b.tx = Math.random() < 0.25 ? b.ox : clamp(b.ox + rand(-120, 120), -range, range);
+    b.paceT = rand(2.5, 5);
+  }
+  if (b.stun > 0) return;                                            // 맞은 직후엔 멈칫
+  const d = b.tx - b.ox, step = 46 * S.map.bossPos.scale * dt;
+  if (Math.abs(d) < 0.5) return;
+  b.ox += Math.sign(d) * Math.min(Math.abs(d), step); b.walk = 1; b.walkT += dt;
+}
+
 // 쓰러지는 모습: 보통은 옆으로 털썩, 옆자리 짝꿍은 책상에 엎드림 (맵의 faintStyle: 'desk')
 function faintPose(b) {
   const k = clamp(b.faintT / 0.55, 0, 1), e = 1 - Math.pow(1 - k, 3);
@@ -820,17 +909,26 @@ function caught() {
 }
 function grabTime() { return S.boss.caughtT - S.grab.start; }   // 다가오기 시작한 뒤 지난 시간
 
-function addScore(n, x, y) { S.score += n; floatText('+' + n, x, y); Snd.coin(); }
+function addScore(n, x, y) {
+  S.score += n; floatText('+' + n, x, y); Snd.coin();
+  if (S.score >= 3000) unlock('score3k');
+  if (S.score >= 10000) unlock('score10k');
+}
 
 // ---- 맞았을 때 반응 (두 모드 공통) ----
-function reactHit(part, force, x, y) {
+function reactHit(part, force, x, y, tool) {
   const b = S.boss, heavy = force >= 3;
   b.wobA = (heavy ? 0.24 : 0.07 + force * 0.03) * (Math.random() < 0.5 ? -1 : 1); b.wobT = 0;
+  b.sq = 0.05 + force * 0.035;                                       // 맞는 순간 찌그러졌다가 돌아옴 (무거울수록 크게)
+  b.kx += (x < bossGeom().x ? 1 : -1) * (heavy ? 22 : 7);           // 맞은 반대쪽으로 밀림
+  b.stun = heavy ? 1.2 : 0.6;                                        // 잠깐 걸음을 멈춤
   if (heavy) b.starT = 1.6;
+  if (part === 'head') { S.heads++; if (S.heads >= 20) unlock('head20'); }
+  registerHit(x, y);                                                 // 콤보
   let kind = heavy ? 'heavy' : part;
   if (S.mode === 'free') {
     const P = CFG.free.pain;
-    hurtMental(heavy ? P.heavy : part === 'head' ? P.head : P.body);
+    hurtMental((heavy ? P.heavy : part === 'head' ? P.head : P.body) * comboMult(), tool);
     if (b.state === 'fainted') { S.hits++; S.lastHitAt = S.t; Snd.hit(force); return; }   // 이번 한 방에 기절 → 기절 연출이 우선
     const st = mentalStage();                                         // 멘탈이 낮을수록 애원하는 대사
     if (st === 3 && Math.random() < 0.7) kind = 'hit3';
@@ -855,18 +953,18 @@ function reactHit(part, force, x, y) {
 function punch(x, y) {
   const part = hitPart(x, y);
   S.punchFx = { x, y, t: 0 };
-  if (!part) { Snd.whoosh(); return; }
-  S.combo = S.t - S.lastPunch < 0.6 ? S.combo + 1 : 1;              // 빠르게 3연타하면 휘청
+  if (!part) { Snd.whoosh(); breakCombo(); return; }
+  S.punchStreak = S.t - S.lastPunch < 0.6 ? S.punchStreak + 1 : 1;  // 빠르게 3연타하면 휘청
   S.lastPunch = S.t;
   if (S.mode === 'score') {                                          // 점수 모드: 일어나서 몰래 한 대 (점수 크지만 거의 들킴)
-    reactHit(part, 2, x, y);
-    addScore(Math.round(CFG.score.punchPoints * (part === 'head' ? CFG.score.headBonus : 1) * (1 + level() * 0.1)), x, y - 30);
+    reactHit(part, 2, x, y, 'fist');
+    addScore(Math.round(CFG.score.punchPoints * (part === 'head' ? CFG.score.headBonus : 1) * (1 + level() * 0.1) * comboMult()), x, y - 30);
     if (part === 'head') floatText('헤드샷!', x, y - 64, '#ff8787');
     if (Math.random() < CFG.score.punchAlertChance) toAlerted(rand(0.5, 0.8));
     return;
   }
-  reactHit(part, S.combo >= 3 ? 3 : 2, x, y);
-  if (S.combo >= 3) S.combo = 0;
+  reactHit(part, S.punchStreak >= 3 ? 3 : 2, x, y, 'fist');
+  if (S.punchStreak >= 3) S.punchStreak = 0;
 }
 
 // ---- 손가락 욕 ----
@@ -874,7 +972,7 @@ function fingerReact() {
   const b = S.boss;
   b.expr = 'shocked'; b.exprT = 1.6;
   say(line('finger'), 1.4);
-  hurtMental(CFG.free.pain.finger);
+  hurtMental(CFG.free.pain.finger, 'finger');
 }
 
 // ---- 물총 ----
@@ -887,10 +985,10 @@ function sprayHit(x, y) {
   for (let i = 0; i < 4; i++) S.parts.push({ type: 'dot', x, y, vx: rand(-60, 60), vy: rand(-40, 60), g: 600, life: 0.5, max: 0.5, size: rand(2, 4), color: '#a5d8ff' });
   if (!b.say) say(line('wet'), 0.9);
   b.wobA = 0.03 * (Math.random() < 0.5 ? -1 : 1); b.wobT = 0;
-  if (!S.sprayCounted) { S.sprayCounted = true; S.hits++; }
+  if (!S.sprayCounted) { S.sprayCounted = true; S.hits++; registerHit(x, y); }
   S.lastHitAt = S.t; Snd.splash();
   if (S.mode === 'free') {
-    b.expr = 'hurt'; b.exprT = 0.5; hurtMental(CFG.free.pain.water);
+    b.expr = 'hurt'; b.exprT = 0.5; hurtMental(CFG.free.pain.water, 'watergun');
   } else {
     S.sprayBank += CFG.score.waterPerHit * (1 + level() * 0.1);
     if (S.sprayBank >= 24) { const v = Math.floor(S.sprayBank); S.sprayBank -= v; addScore(v, x, y - 30); }
@@ -900,33 +998,118 @@ function sprayHit(x, y) {
 }
 
 // ---- 던지기 ----
+// 날아가는 모양: dur 걸리는 시간(초), arc 포물선 높이(px), spin 회전 속도(바퀴/초 아님, 라디안/초)
+const FLY = {
+  spin:      { dur: 0.42, arc: 150, spin: [8, 14] },
+  dart:      { dur: 0.30, arc: 45,  spin: [0, 0] },     // 펜, 분필: 쭉 곧게, 날아가는 방향을 향함
+  flip:      { dur: 0.52, arc: 170, spin: [3, 5] },     // 책, 키보드, 노트북: 무겁게 넘실
+  lob:       { dur: 0.58, arc: 240, spin: [2, 4] },     // 화분, 공, 음료: 높이 던져 올림
+  glide:     { dur: 0.95, arc: 70,  spin: [0, 0] },     // 종이비행기: 하늘하늘
+  propeller: { dur: 0.45, arc: 120, spin: [20, 26] },   // 자, 우산: 프로펠러처럼
+  flutter:   { dur: 0.62, arc: 110, spin: [0, 0] }      // 포스트잇: 팔랑팔랑
+};
 function throwItem(id, tx, ty) {
-  S.proj.push({ id, it: CFG.items[id], sx: 790, sy: 500 + (1 - S.standAmt) * 240, tx, ty, p: 0, dur: 0.42, rot: -0.2,
-                s0: itemHandPx(id), s1: itemPx(id), spin: rand(8, 14) * (Math.random() < 0.5 ? -1 : 1) });
+  const it = CFG.items[id], f = FLY[it.fly] || FLY.spin;
+  S.proj.push({ id, it, f, sx: 790, sy: 500 + (1 - S.standAmt) * 240, tx, ty, p: 0, dur: f.dur, rot: -0.2,
+                s0: itemHandPx(id), s1: itemPx(id), spin: rand(f.spin[0], f.spin[1]) * (Math.random() < 0.5 ? -1 : 1) });
+  S.handKick = 1;                                                    // 던지는 손 동작
   Snd.whoosh();
 }
-function resolveThrow(p) {
-  const b = S.boss;
-  const part = b.state !== 'caught' && b.state !== 'fainted' ? hitPart(p.tx, p.ty) : null;   // 쓰러진 뒤엔 안 맞음
-  if (p.it.splash) for (let i = 0; i < 12; i++) {
-    S.parts.push({ type: 'dot', x: p.tx, y: p.ty, vx: rand(-160, 160), vy: rand(-220, 40), g: 700, life: 0.6, max: 0.6, size: rand(3, 6), color: p.it.splash });
+// 날아가는 물건의 지금 위치와 각도 (e = 0~1 진행도)
+function projPose(p, e) {
+  const fly = p.it.fly, f = p.f;
+  let x = lerp(p.sx, p.tx, e), y = lerp(p.sy, p.ty, e) - f.arc * Math.sin(Math.PI * e), rot = p.rot;
+  if (fly === 'glide') { x += Math.sin(e * Math.PI * 3) * 28; y += Math.sin(e * Math.PI * 5) * 10; rot = -0.35 + Math.sin(e * Math.PI * 4) * 0.25; }
+  else if (fly === 'flutter') { x += Math.sin(e * Math.PI * 4) * 18; rot = Math.sin(e * Math.PI * 7) * 0.6; }
+  else if (fly === 'dart') {                                         // 진행 방향을 향하게 (세로로 긴 그림은 90도 보정)
+    const x2 = lerp(p.sx, p.tx, e + 0.02), y2 = lerp(p.sy, p.ty, e + 0.02) - f.arc * Math.sin(Math.PI * (e + 0.02));
+    rot = Math.atan2(y2 - y, x2 - x) - (isTall(p.id) ? Math.PI / 2 : 0);
   }
+  return { x, y, rot, size: 1 / lerp(1 / p.s0, 1 / p.s1, e) };     // 1/크기를 고르게 바꿈 = 원근감
+}
+function resolveThrow(p) {
+  const b = S.boss, it = p.it;
+  const part = b.state !== 'caught' && b.state !== 'fainted' ? hitPart(p.tx, p.ty) : null;   // 쓰러진 뒤엔 안 맞음
+  p.rot = projPose(p, 1).rot;
+  hitFx(p, part);                                                    // 물건마다 다른 효과
+  Snd.mat(it.snd);
   // 튕겨 나간 물건은 상대 발밑 높이(=같은 깊이의 바닥)에 떨어짐. 앞쪽 바닥을 겨눴으면 그 자리에
-  const g = bossGeom(), floorY = Math.max(g.y + rand(-6, 12) * g.s, p.ty) - restHalf(p.id, p.s1);
-  S.drops.push({ id: p.id, size: p.s1, x: p.tx, y: p.ty, vx: rand(-90, 90), vy: rand(-180, -110),
-                 rot: p.rot, spin: p.spin * 0.6, rest: restRot(p.id), floorY, bounces: 0 });
+  // 예외: 물풍선(터짐), 몸에 붙은 포스트잇, 나한테 튕겨 오는 공
+  const gone = it.fx === 'burst' || (part && (it.fx === 'stick' || it.fx === 'bounce'));
+  if (!gone) {
+    const g = bossGeom(), floorY = Math.max(g.y + rand(-6, 12) * g.s, p.ty) - restHalf(p.id, p.s1);
+    const bouncy = it.fx === 'bounce';                               // 공은 바닥에서 더 잘 튐
+    S.drops.push({ id: p.id, size: p.s1, x: p.tx, y: p.ty, vx: rand(-90, 90) * (bouncy ? 2 : 1), vy: rand(-180, -110) * (bouncy ? 1.5 : 1),
+                   rot: p.rot, spin: p.spin * 0.6, rest: restRot(p.id), floorY, bounces: 0, bouncy });
+  }
   if (part) {
-    reactHit(part, p.it.force, p.tx, p.ty);
+    reactHit(part, it.force, p.tx, p.ty, p.id);
     if (S.mode === 'score') {
-      const pts = Math.round(p.it.points * (part === 'head' ? CFG.score.headBonus : 1) * (1 + level() * 0.1));
+      const pts = Math.round(it.points * (part === 'head' ? CFG.score.headBonus : 1) * (1 + level() * 0.1) * comboMult());
       addScore(pts, p.tx, p.ty - 30);
       if (part === 'head') floatText('헤드샷!', p.tx, p.ty - 64, '#ff8787');
       if (Math.random() < CFG.score.hitAlertChance[p.it.force - 1]) toAlerted(rand(0.7, 1.0));   // 무거울수록 잘 눈치챔
     }
   } else {
-    Snd.thud();
+    breakCombo();
     if (S.mode === 'score' && b.state === 'working' && Math.random() < CFG.score.missAlertChance) toAlerted(0.5);
   }
+}
+
+// 물건마다 다른 효과: 파티클(튀는 조각), 상대 몸의 자국(marks), 붙는 물건(stuck)
+function hitFx(p, part) {
+  const it = p.it, x = p.tx, y = p.ty, b = S.boss;
+  const P = o => S.parts.push(Object.assign({ x, y, g: 800, life: 0.8, max: 0.8, vx: 0, vy: 0 }, o));
+  const spray = (n, color, sp, sz) => { for (let i = 0; i < n; i++) P({ type: 'dot', vx: rand(-sp, sp), vy: rand(-sp * 1.3, sp * 0.2), size: rand(sz[0], sz[1]), color }); };
+  const bits = (n, o) => { for (let i = 0; i < n; i++) P(Object.assign({ type: 'rect', vx: rand(-220, 220), vy: rand(-320, -80), rot: rand(0, 6), spin: rand(-12, 12) }, typeof o === 'function' ? o(i) : o)); };
+  const puff = (n, color, big) => { for (let i = 0; i < n; i++) P({ type: 'puff', x: x + rand(-14, 14), y: y + rand(-10, 10), vx: rand(-50, 50), vy: rand(-50, 10), g: 0, size: rand(8, 14) * big, grow: 26 * big, color, life: 0.9, max: 0.9 }); };
+  switch (it.fx) {
+    case 'splash': spray(20, it.splash, 220, [3, 7]); if (part) addMark(x, y, { type: 'stain', color: it.splash, r: 20 }); break;
+    case 'noodle': spray(14, it.splash, 200, [3, 6]); bits(7, () => ({ type: 'squig', w: rand(16, 26), color: '#f2d27a', g: 700 }));
+      if (part) addMark(x, y, { type: 'stain', color: it.splash, r: 18 }); break;
+    case 'ice': spray(16, it.splash, 220, [3, 7]); bits(6, { w: 10, h: 10, color: 'rgba(225,243,255,.95)', edge: 'rgba(150,190,220,.9)' });
+      if (part) addMark(x, y, { type: 'stain', color: it.splash, r: 20 }); break;
+    case 'burst':                                                    // 물풍선: 펑! 크게 터지고 흠뻑 젖음
+      spray(38, it.splash, 300, [4, 8]); puff(6, 'rgba(180,220,255,.5)', 1.6);
+      bits(4, { w: 12, h: 8, color: '#228be6' });                    // 터진 고무 조각
+      if (part) { addMark(x, y, { type: 'stain', color: it.splash, r: 34 }); b.wetT = 4; }
+      break;
+    case 'stick':                                                    // 포스트잇: 맞은 자리에 붙음
+      if (part) {
+        const g = bossGeom();
+        b.stuck.push({ lx: (x - g.x) / g.s, ly: (y - g.y) / g.s, rot: rand(-0.5, 0.5), ph: rand(0, 6) });
+        if (b.stuck.length > 12) b.stuck.shift();
+        if (b.stuck.length >= 5) unlock('postit5');
+      }
+      break;
+    case 'sheets': bits(7, () => ({ w: 13, h: 17, color: '#fff', edge: '#ced4da', g: 140, flutter: true, vx: rand(-140, 140), vy: rand(-220, -80), spin: rand(-4, 4), life: 1.5, max: 1.5 })); break;
+    case 'keys': bits(11, { w: 8, h: 8, color: p.id === 'calculator' ? '#e9ecef' : '#343a40', edge: '#868e96' }); break;
+    case 'spark': for (let i = 0; i < 14; i++) { const a = rand(0, Math.PI * 2), sp = rand(180, 380); P({ type: 'spark', vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 300, life: 0.35, max: 0.35, color: pick(['#ffe066', '#fff3bf', '#74c0fc']) }); }
+      puff(3, 'rgba(120,120,120,.45)', 1); break;
+    case 'shatter': spray(16, '#6b4423', 240, [3, 6]); bits(6, { w: 11, h: 6, color: '#2f9e44', flutter: true, g: 200, life: 1.2, max: 1.2 });
+      bits(5, { w: 9, h: 7, color: '#c2703d' }); break;              // 흙, 잎, 화분 조각
+    case 'print': if (part) addMark(x, y, { type: 'print', rot: rand(-0.5, 0.5) }); puff(2, 'rgba(160,140,120,.4)', 0.8); break;
+    case 'dust': puff(p.id === 'eraser' ? 9 : 5, 'rgba(250,250,245,.85)', p.id === 'eraser' ? 1.4 : 0.9);
+      if (part && p.id === 'eraser') addMark(x, y, { type: 'stain', color: '#f8f9fa', r: 22 }); break;
+    case 'pencils': bits(8, () => ({ w: 3.5, h: 20, color: pick(['#f2c94c', '#e64980', '#4dabf7', '#51cf66', '#ff922b']) }));
+      if (p.id === 'bag') bits(3, () => ({ w: 14, h: 18, color: pick(['#fa5252', '#4c6ef5', '#40c057']) })); break;
+    case 'food': spray(12, '#f8f9fa', 200, [2, 4]); bits(5, () => ({ w: 9, h: 6, color: pick(['#e03131', '#f08c00', '#40c057']) })); break;
+    case 'staples': bits(7, { w: 7, h: 2, color: '#ced4da' }); break;
+    case 'crumple': spray(8, '#f1f3f5', 140, [2, 3]); break;
+    case 'ink': spray(6, '#1c7ed6', 120, [2, 3]); if (part) addMark(x, y, { type: 'ink' }); break;
+    case 'stars': for (let i = 0; i < 10; i++) { const a = rand(0, Math.PI * 2), sp = rand(150, 330); P({ type: 'star', vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 0, life: 0.6, max: 0.6, size: rand(7, 11), color: pick(['#4dabf7', '#51cf66', '#ffd43b']) }); }
+      if (part) b.starT = 2.5; break;
+    case 'bounce':                                                   // 배구공: 맞고 나한테 튕겨 옴 → 화면이 퍽!
+      if (part) S.parts.push({ type: 'back', id: p.id, x0: x, y0: y, x1: rand(300, 660), y1: 560, s0: p.s1, s1: 340,
+                               rot: p.rot, spin: p.spin, life: 0.5, max: 0.5 });
+      break;
+  }
+}
+// 상대 몸에 남는 자국 (상대 기준 좌표로 저장 → 걷거나 쓰러져도 같이 움직임)
+function addMark(x, y, m) {
+  const g = bossGeom();
+  S.marks.push(Object.assign({ lx: (x - g.x) / g.s, ly: (y - g.y) / g.s, life: 14 }, m));
+  if (S.marks.length > 14) S.marks.shift();
 }
 
 // ---- 게임 시작 / 끝 ----
@@ -941,6 +1124,7 @@ function startGame(mode, mapId) {
   S.tool = 0;
   S.proj = []; S.parts = []; S.floats = []; S.marks = []; S.punchFx = null; S.drops = []; S.floor = [];
   S.score = 0; S.playTime = 0; S.hits = 0; S.lastHitAt = S.t; S.fingerBank = 0; S.used = {};
+  S.combo = 0; S.comboT = 0; S.maxCombo = 0; S.punchStreak = 0; S.heads = 0; S.dmgTools = {}; S.newAch = []; S.flash = 0;
   S.boss = newBoss(); S.grab = null; S.standing = false; S.down = false; S.fingerHeld = false; S.paused = false;
   S.best = loadBest();
   S.bpm = bpmNow(); Music.reset(S.beat);
@@ -971,13 +1155,17 @@ function koScreen() {
   let best = 0; try { best = Number(localStorage.getItem(koKey())) || 0; } catch (e) { best = 0; }
   const isNew = !best || t < best;
   if (isNew) { best = t; try { localStorage.setItem(koKey(), t.toFixed(1)); } catch (e) { /* 저장 불가 */ } }
+  let allKo = true; try { allKo = CFG.maps.every(m => localStorage.getItem(`bossgame.ko.${m.id}`)); } catch (e) { allKo = false; }
+  if (allKo) unlock('allKo');
   const fav = Object.entries(S.used).sort((a, b) => b[1] - a[1])[0];
   setText('koTitle', `${who} 기절!`);
   $('koQuote').textContent = `“${S.boss.faintLine || '...(털썩)'}”`;
   setText('koTime', `${t.toFixed(1)}초`);
   setText('koBest', `${best.toFixed(1)}초`);
   $('koNew').hidden = !isNew;
-  $('koInfo').textContent = `${S.map.name} · ${S.hits}대 맞고 기절` + (fav ? ` · 제일 많이 쓴 도구: ${toolName(fav[0])}` : '');
+  $('koInfo').textContent = `${S.map.name} · ${S.hits}대 맞고 기절 · 최고 ${S.maxCombo}콤보` + (fav ? ` · 제일 많이 쓴 도구: ${toolName(fav[0])}` : '');
+  $('koAch').hidden = !S.newAch.length;
+  $('koAch').textContent = `🏆 이번 판 도전 과제: ${S.newAch.join(', ')}`;
   showScreen('ko');
 }
 
@@ -1000,6 +1188,14 @@ function update(dt) {
 
   // 상사 공통
   b.wobT += dt; b.starT = Math.max(0, b.starT - dt);
+  b.sq = Math.max(0, b.sq - dt * 0.9); b.kx *= Math.exp(-dt * 6);     // 찌그러짐, 밀림이 원래대로
+  b.wetT = Math.max(0, (b.wetT || 0) - dt);
+  updatePace(b, dt);
+  if (playing && S.combo > 0) { S.comboT -= dt; if (S.comboT <= 0) { S.combo = 0; } }
+  S.comboPop = Math.max(0, S.comboPop - dt * 4);
+  S.handKick = Math.max(0, S.handKick - dt * 4);
+  S.flash = Math.max(0, S.flash - dt * 2.5);
+  S.toasts.forEach(o => { o.t += dt; }); S.toasts = S.toasts.filter(o => o.t < 3);
   if (b.say) { b.say.t -= dt; if (b.say.t <= 0) b.say = null; }
   if (b.exprT > 0) { b.exprT -= dt; if (b.exprT <= 0) b.expr = 'normal'; }
 
@@ -1010,7 +1206,7 @@ function update(dt) {
   } else if (S.mode === 'free' || !playing) {
     b.facing = 'front';
     if (playing) S.playTime += dt;                                   // 자유 모드: 기절까지 걸린 시간
-    b.pain = Math.max(0, b.pain - dt * CFG.free.recoverPerSec);
+    if (S.t - b.lastHurt > CFG.free.recoverDelay) b.pain = Math.max(0, b.pain - dt * CFG.free.recoverPerSec);   // 계속 맞는 동안엔 회복 안 함
     b.sayCd -= dt;
     if (!b.say && b.sayCd <= 0 && S.t - S.lastHitAt > 3.5) {          // 가만히 있으면: 멀쩡할 땐 잔소리, 멘탈이 낮으면 신세 한탄
       const st = mentalStage();
@@ -1021,7 +1217,7 @@ function update(dt) {
       if (S.fingerCd <= 0) { fingerReact(); S.fingerCd = 2; }
     }
   } else {
-    if (b.state !== 'caught') S.playTime += dt;
+    if (b.state !== 'caught') { S.playTime += dt; if (S.playTime >= 60) unlock('survive60'); }
     b.timer -= dt;
     switch (b.state) {
       case 'working':
@@ -1094,13 +1290,25 @@ function update(dt) {
         d.dead = true;
         S.floor.push({ id: d.id, x: d.x, y: d.y, size: d.size, rot: d.rest, shadowY: d.y + restHalf(d.id, d.size) });
         while (S.floor.length > CFG.maxFloorItems) S.floor.shift();          // 너무 많으면 오래된 것부터
+        if (S.floor.length >= 30) unlock('pile30');
         S.floor.sort((a, b) => a.y - b.y);                                    // 뒤(위쪽)에 있는 것부터 그리기
-      } else { d.vy *= -0.35; d.vx *= 0.5; d.spin *= 0.5; }
+      } else { d.vy *= d.bouncy ? -0.6 : -0.35; d.vx *= 0.5; d.spin *= 0.5; }   // 공은 통통 튐
     }
   });
   S.drops = S.drops.filter(d => !d.dead);
   // 파티클, 떠오르는 글자, 멍 자국
-  S.parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; p.life -= dt; if (p.rot !== undefined) p.rot += p.spin * dt; });
+  S.parts.forEach(p => {
+    p.life -= dt;
+    if (p.type === 'back') {                                         // 나한테 튕겨 오는 공: 끝나면 화면에 퍽!
+      p.rot += p.spin * dt;
+      if (p.life <= 0) { S.shake = 12; S.flash = 0.6; floatText('퍽!', p.x1, p.y1 - 140, '#ff6b6b'); Snd.mat('ball'); Snd.hit(3); unlock('ballBack'); }
+      return;
+    }
+    if (p.flutter) { p.vx *= Math.exp(-dt * 2.5); p.vy = Math.min(p.vy, 90); p.x += Math.sin(p.life * 9) * 40 * dt; }   // 종이/잎: 하늘하늘
+    if (p.grow) p.size += p.grow * dt;                               // 가루 연기: 퍼짐
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt;
+    if (p.rot !== undefined) p.rot += p.spin * dt;
+  });
   S.parts = S.parts.filter(p => p.life > 0);
   S.floats.forEach(f => { f.y -= 50 * dt; f.life -= dt; });
   S.floats = S.floats.filter(f => f.life > 0);
@@ -1132,6 +1340,7 @@ function cleanFloor() {
   });
   floatText(`싹 치움! (${S.floor.length}개)`, W / 2, 140, '#a5d8ff');
   S.floor = []; Snd.sweep();
+  if (bumpStat('bossgame.cleans') >= 10) unlock('clean10');
 }
 
 // ---- 매 프레임 그리기 ----
@@ -1160,24 +1369,24 @@ function draw() {
   // 날아가는 물건: 막 던졌을 때(눈앞)는 엄폐물 앞에, 멀어지면 엄폐물 뒤에 그림
   const drawProj = near => S.proj.forEach(p => {
     if ((p.p < 0.3) !== near) return;
-    const e = p.p, x = lerp(p.sx, p.tx, e), y = lerp(p.sy, p.ty, e) - 150 * Math.sin(Math.PI * e);
-    drawItem(ctx, p.id, x, y, 1 / lerp(1 / p.s0, 1 / p.s1, e), p.rot);   // 1/크기를 고르게 바꿈 = 원근감
+    const q = projPose(p, p.p);
+    drawItem(ctx, p.id, q.x, q.y, q.size, q.rot);
   });
   drawProj(false);
-  S.parts.forEach(p => {
-    ctx.globalAlpha = clamp(p.life / p.max * 1.5, 0, 1);
-    if (p.type === 'star') star(ctx, p.x, p.y, p.size, p.color);
-    else if (p.type === 'dot') { ctx.fillStyle = p.color; circ(ctx, p.x, p.y, p.size); }
-    else drawItem(ctx, p.id, p.x, p.y, p.size, p.rot);
-    ctx.globalAlpha = 1;
-  });
+  S.parts.forEach(p => { if (p.type !== 'back') drawPart(ctx, p); });
 
   drawCover(ctx, S.map, coverY());
   drawProj(true);
+  S.parts.forEach(p => {                                             // 나한테 튕겨 오는 공 (눈앞이라 엄폐물 앞)
+    if (p.type !== 'back') return;
+    const e = 1 - p.life / p.max, k = e * e;
+    drawItem(ctx, p.id, lerp(p.x0, p.x1, k), lerp(p.y0, p.y1, k) - 120 * Math.sin(Math.PI * e), 1 / lerp(1 / p.s0, 1 / p.s1, e), p.rot);
+  });
   if (isCaught) drawGrabber(ctx);
 
   if (playing && !isCaught) {
-    const tool = curTool(), lift = (1 - S.standAmt) * 240;
+    const tool = curTool(), kick = Math.sin(S.handKick * Math.PI);  // 던질 때 손이 앞으로 휙 (0→1→0)
+    const lift = (1 - S.standAmt) * 240 + Math.sin(S.t * 2.4) * 3 - kick * 46;
     if (tool === 'finger' && (S.mode === 'score' || S.fingerHeld)) drawHandShape(ctx, 'finger', 770, 470 + lift, 1.15);
     else if (tool === 'watergun') drawHandShape(ctx, 'watergun', 770, 470 + lift, 1.1);
     else if (isItem(tool)) {
@@ -1209,6 +1418,8 @@ function draw() {
     ctx.strokeText(sub, 0, 46); ctx.fillStyle = '#fff'; ctx.fillText(sub, 0, 46);
     ctx.restore();
   }
+  if (playing) drawCombo();
+  drawToasts();
   S.floats.forEach(f => {
     ctx.globalAlpha = clamp(f.life * 2, 0, 1);
     ctx.font = `30px ${FONT}`; ctx.textAlign = 'center';
@@ -1217,6 +1428,7 @@ function draw() {
     ctx.globalAlpha = 1;
   });
   ctx.restore();
+  if (S.flash > 0) { ctx.fillStyle = `rgba(255,255,255,${S.flash * 0.6})`; ctx.fillRect(0, 0, W, H); }   // 공에 맞았을 때 번쩍
 
   if (playing && S.mode === 'score' && !isCaught) {                  // 위험 신호 (화면 가장자리)
     const danger = b.state === 'looking' ? 0.55 : b.state === 'warning' ? 0.3 + Math.sin(S.t * 30) * 0.15 : 0;
@@ -1288,6 +1500,60 @@ function drawPaper(c, t, P) {
   c.restore();
 }
 
+function drawPart(c, p) {
+  c.globalAlpha = clamp(p.life / p.max * 1.5, 0, 1);
+  if (p.type === 'star') star(c, p.x, p.y, p.size, p.color);
+  else if (p.type === 'dot') { c.fillStyle = p.color; circ(c, p.x, p.y, p.size); }
+  else if (p.type === 'puff') { c.globalAlpha *= 0.8; c.fillStyle = p.color; circ(c, p.x, p.y, p.size); }
+  else if (p.type === 'spark') {                                     // 불꽃: 날아가는 방향으로 짧은 선
+    c.strokeStyle = p.color; c.lineWidth = 2.5; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04); c.stroke();
+  } else if (p.type === 'rect' || p.type === 'squig') {
+    c.save(); c.translate(p.x, p.y); c.rotate(p.rot || 0);
+    if (p.type === 'squig') {                                        // 면발: 구불구불한 선
+      c.strokeStyle = p.color; c.lineWidth = 3; c.beginPath();
+      for (let i = 0; i <= 8; i++) c.lineTo(-p.w / 2 + p.w * i / 8, Math.sin(i * 1.6) * 3);
+      c.stroke();
+    } else {
+      c.fillStyle = p.color; c.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      if (p.edge) { c.strokeStyle = p.edge; c.lineWidth = 1; c.strokeRect(-p.w / 2, -p.h / 2, p.w, p.h); }
+    }
+    c.restore();
+  } else drawItem(c, p.id, p.x, p.y, p.size, p.rot);
+  c.globalAlpha = 1;
+}
+
+// 콤보 표시 (왼쪽 위): 숫자 + 남은 시간 막대
+function drawCombo() {
+  if (S.combo < 2) return;
+  const C = CFG.combo, win = S.mode === 'score' ? C.scoreWindow : C.window, k = clamp(S.comboT / win, 0, 1);
+  const hot = S.combo >= 25 ? '#ff6b6b' : S.combo >= 10 ? '#ff922b' : '#ffd43b';
+  ctx.save(); ctx.translate(26, 118); const pop = 1 + S.comboPop * 0.35; ctx.scale(pop, pop);
+  ctx.textAlign = 'left'; ctx.lineJoin = 'round';
+  ctx.font = `52px ${FONT}`; ctx.lineWidth = 9; ctx.strokeStyle = '#1b1b1b'; ctx.strokeText(S.combo, 0, 0);
+  ctx.fillStyle = hot; ctx.fillText(S.combo, 0, 0);
+  const w = ctx.measureText(String(S.combo)).width;
+  ctx.font = `22px ${FONT}`; ctx.lineWidth = 6; ctx.strokeText('콤보', w + 8, -4); ctx.fillStyle = '#fff'; ctx.fillText('콤보', w + 8, -4);
+  ctx.font = `15px ${FONT}`; const m = `×${comboMult().toFixed(1)}`; ctx.lineWidth = 5; ctx.strokeText(m, w + 8, 16); ctx.fillStyle = hot; ctx.fillText(m, w + 8, 16);
+  ctx.fillStyle = 'rgba(0,0,0,.45)'; ctx.fillRect(0, 12, 110, 6); ctx.fillStyle = hot; ctx.fillRect(0, 12, 110 * k, 6);
+  ctx.restore();
+}
+
+// 도전 과제 달성 알림 (왼쪽 아래에서 쓱 나왔다 들어감. 위쪽은 K.O. 글자, 콤보, 말풍선 자리라서)
+function drawToasts() {
+  S.toasts.forEach((o, i) => {
+    const inK = clamp(o.t / 0.25, 0, 1), outK = clamp((3 - o.t) / 0.3, 0, 1), k = Math.min(inK, outK);
+    const x = 16 - (1 - k) * 420, y = 440 - i * 62;
+    ctx.save(); ctx.globalAlpha = k;
+    ctx.fillStyle = '#ffe066'; ctx.strokeStyle = '#1b1b1b'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(x, y, 380, 54, 10); ctx.fill(); ctx.stroke();
+    star(ctx, x + 30, y + 27, 15, '#f08c00');
+    ctx.textAlign = 'left'; ctx.fillStyle = '#5c3d00'; ctx.font = `13px ${FONT}`; ctx.fillText('도전 과제 달성!', x + 58, y + 21);
+    ctx.fillStyle = '#1b1b1b'; ctx.font = `21px ${FONT}`; ctx.fillText(o.a.name, x + 58, y + 44);
+    ctx.font = `12px "Noto Sans KR", sans-serif`; ctx.fillStyle = '#5c3d00'; ctx.textAlign = 'right'; ctx.fillText(o.a.desc, x + 368, y + 44);
+    ctx.restore();
+  });
+}
+
 function drawCrosshair() {
   const over = !!hitPart(S.mx, S.my), x = S.mx, y = S.my;
   ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(0,0,0,.55)';
@@ -1330,6 +1596,7 @@ cv.addEventListener('pointerdown', e => {
   S.sprayCounted = false;   // 물총: 한 번 누를 때마다 명중 횟수 1번만 셈
   const tool = curTool();
   S.used[tool] = (S.used[tool] || 0) + 1;                          // 결과 화면의 "제일 많이 쓴 도구"
+  if (Object.keys(S.used).length >= S.tools.length) unlock('allTools');
   if (S.mode === 'score') { S.standing = true; return; }           // 점수 모드: 누르는 동안 일어섬
   if (tool === 'fist') punch(S.mx, S.my);
   else if (isItem(tool)) throwItem(tool, S.mx, S.my);
@@ -1373,7 +1640,7 @@ window.addEventListener('keydown', e => {
 // ---------------------------------------------------------
 // 6. 화면 (메뉴, 도구 막대, 점수판)
 // ---------------------------------------------------------
-const screens = ['title', 'maps', 'name', 'pause', 'over', 'ko'];
+const screens = ['title', 'maps', 'name', 'pause', 'over', 'ko', 'ach'];
 let pendingMode = 'free', pendingMap = null;
 
 function showScreen(name) {
@@ -1385,6 +1652,7 @@ function showScreen(name) {
     ? '클릭: 사용 · 손가락 욕은 누르고 있기 · 1~0, Q~Y / 휠: 도구 변경 · C: 바닥 치우기 · 멘탈 0%가 되면 기절!'
     : '누르고 있기: 일어나서 조준 · 떼기: 던지기/주먹 · "두구두구" 소리가 나면 숨기! 음악이 멈추면 쳐다보는 중';
   if (name === 'maps') renderMaps();
+  if (name === 'title') updateAchCount();
 }
 
 function togglePause() {
@@ -1522,6 +1790,26 @@ $('btnKoRetry').addEventListener('click', () => startGame('free', S.map.id));
 $('btnKoMaps').addEventListener('click', () => { pendingMode = 'free'; attract(S.map.id); showScreen('maps'); });
 $('btnKoHome').addEventListener('click', () => { attract('office'); showScreen('title'); });
 $('btnClean').addEventListener('click', () => { Snd.ensure(); cleanFloor(); });
+$('btnAch').addEventListener('click', () => { renderAch(); showScreen('ach'); });
+$('btnAchBack').addEventListener('click', () => { updateAchCount(); showScreen('title'); });
+
+// 도전 과제 목록 화면
+function renderAch() {
+  const done = achDone(), list = $('achList'); list.innerHTML = '';
+  CFG.achievements.forEach(a => {
+    const li = document.createElement('li'); li.className = done[a.id] ? 'ok' : '';
+    li.innerHTML = `<b></b><span></span>`;
+    li.querySelector('b').textContent = (done[a.id] ? '🏆 ' : '🔒 ') + a.name;
+    li.querySelector('span').textContent = a.desc;
+    list.appendChild(li);
+  });
+  setText('achTitle', `도전 과제 ${Object.keys(done).filter(k => CFG.achievements.some(a => a.id === k)).length} / ${CFG.achievements.length}`);
+}
+function updateAchCount() {
+  const done = achDone(), n = CFG.achievements.filter(a => done[a.id]).length;
+  $('achCount').textContent = `${n}/${CFG.achievements.length}`;
+}
+updateAchCount();
 
 // ---------------------------------------------------------
 // 7. 메인 루프
@@ -1540,5 +1828,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // 테스트용으로 상태를 밖에서 볼 수 있게 열어둠
-window.__game = { S, startGame, hitPart, bossGeom, caught, itemPx, itemHandPx, cleanFloor, faint };
+window.__game = { S, startGame, hitPart, bossGeom, caught, itemPx, itemHandPx, cleanFloor, faint, unlock, achDone };
 })();

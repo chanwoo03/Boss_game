@@ -56,6 +56,15 @@ h1::after { content: ""; display: inline-block; width: .32em; height: .32em; mar
 .note.wide { width: min(980px, 100%); transform: rotate(-.4deg); }
 .note h2 { font: 400 clamp(28px, 4.4vw, 42px)/1.08 "Black Han Sans", sans-serif; margin: 0 0 16px; text-wrap: balance; }
 .stamp { position: absolute; top: 16px; right: 14px; font: 400 18px "Black Han Sans", sans-serif; color: var(--stamp); border: 3px solid var(--stamp); border-radius: 8px; padding: 2px 10px; transform: rotate(12deg); opacity: .85; }
+/* 도전 과제 */
+.achbtn { margin-top: 12px; }
+.achbtn span { font-weight: 700; margin-left: 4px; }
+.achline { margin: 6px 0 0; font-weight: 700; color: #b35c00; font-size: 14px; }
+.achlist { list-style: none; padding: 0; margin: 10px 0 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr)); gap: 8px; max-height: 380px; overflow-y: auto; }
+.achlist li { background: rgba(0,0,0,.06); border-radius: 8px; padding: 8px 10px; opacity: .55; }
+.achlist li.ok { background: #fff3bf; opacity: 1; box-shadow: inset 0 0 0 2px #f08c00; }
+.achlist b { display: block; font-size: 15px; }
+.achlist span { font-size: 12.5px; }
 .stamp.ko { color: #e8590c; border-color: #e8590c; }
 .hb:disabled { opacity: .45; cursor: default; }
 .hb i { font-style: normal; margin-right: 4px; }

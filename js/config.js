@@ -44,9 +44,10 @@ window.GAME_CONFIG = {
       id: 'office', name: '사무실', bossName: '김부장',
       desc: '창밖을 보며 딴짓하는 상사. 파티션 뒤에 숨어서 노려보세요.',
       bossPos: { x: 520, y: 350, scale: 0.95 },  // 배경 이미지의 바닥선(약 55%)에 맞춤
+      pace: 90,                               // 자유 모드: 좌우로 왔다 갔다 하는 범위(px). 0이면 가만히
       music: { score: 'sneaky', free: 'happy' },      // 이 맵의 기본 곡
       coverLine: 0.09,                          // 파티션 윗선 높이 비율
-      items: ['paper', 'pen', 'postit', 'tape', 'stapler', 'mouse', 'calculator', 'coffee', 'cupnoodle', 'binder', 'shoe', 'plant', 'keyboard'],
+      items: ['paper', 'pen', 'postit', 'stapler', 'mouse', 'calculator', 'coffee', 'cupnoodle', 'binder', 'shoe', 'plant', 'keyboard'],
       boss: { suit: '#3b4a5a', tie: '#c0392b', skin: '#f1c6a0', hair: 'bald', hairColor: '#3a2e28', glasses: true },
       lines: {
         faint: ['사직서... 내 서랍에...', '으... 회의... 취소...', '...(털썩)']
@@ -56,6 +57,7 @@ window.GAME_CONFIG = {
       id: 'classroom', name: '교실', bossName: '담임선생님',
       desc: '칠판에 판서 중인 선생님. 책 더미 뒤에 숨어서 노려보세요.',
       bossPos: { x: 480, y: 440, scale: 1.05 },  // 배경 이미지의 바닥선(약 67%)에 맞춤
+      pace: 120,                               // 자유 모드: 좌우로 왔다 갔다 하는 범위(px). 0이면 가만히
       music: { score: 'baroque', free: 'chip' },      // 이 맵의 기본 곡
       coverLine: 0.515,                         // 엄폐물 이미지에서 숨는 기준선(책상 윗면)의 높이 비율
       items: ['chalk', 'plane', 'triangle', 'ruler', 'eraser', 'balloon', 'milk', 'rollbook', 'ball', 'lunchbox', 'slipper', 'textbook', 'globe'],
@@ -82,7 +84,7 @@ window.GAME_CONFIG = {
       hitMaxY: 380,
       faintStyle: 'desk',                       // 기절하면 옆으로 눕지 않고 책상에 엎드림 (누우면 책상에 가려서 안 보임)
       coverLine: 0.515,                             // 이 선 아래는 짝꿍 책상이라 맞아도 빗나감
-      items: ['pencil', 'rubber', 'plane', 'snack', 'ruler', 'milk', 'balloon', 'pencase', 'ball', 'lunchbox', 'slipper', 'textbook', 'bag'],
+      items: ['pencil', 'rubber', 'plane', 'ruler', 'milk', 'balloon', 'pencase', 'ball', 'lunchbox', 'slipper', 'textbook', 'bag'],
       boss: { suit: '#22305a', tie: '#b03030', skin: '#f6d2b0', hair: 'student', hairColor: '#2a211c', glasses: false, young: true },
       tattle: { teacher: 'classroom' },         // 들키면 이 맵의 선생님이 와서 잡아감
       lines: {
@@ -110,9 +112,10 @@ window.GAME_CONFIG = {
       id: 'lecture', name: '대학 강의실', bossName: '교수님',
       desc: '슬라이드 넘기며 강의 중인 교수님. 노트북 뒤에 숨어서 노려보세요.',
       bossPos: { x: 600, y: 430, scale: 1.0 },  // 배경 이미지의 바닥선(약 385)에 맞춤, 슬라이드 글씨를 덜 가리게 오른쪽
+      pace: 110,                               // 자유 모드: 좌우로 왔다 갔다 하는 범위(px). 0이면 가만히
       music: { score: 'baroque', free: 'swing' },      // 이 맵의 기본 곡
       coverLine: 0.51,                          // 강의실 책상 윗면 높이 비율
-      items: ['paper', 'pen', 'airpods', 'clicker', 'plane', 'report', 'kimbap', 'energy', 'tumbler', 'americano', 'majorbook', 'umbrella', 'laptop'],
+      items: ['paper', 'pen', 'plane', 'report', 'calculator', 'mouse', 'energy', 'americano', 'cupnoodle', 'majorbook', 'umbrella', 'laptop'],
       caughtAction: 'paper',
       paper: { title: '성적표', sub: '학번:                이름:', grade: 'F' },
       caughtResult: 'F 학점 받았다...',
@@ -138,52 +141,55 @@ window.GAME_CONFIG = {
   //  force:  1=가벼움, 2=보통, 3=무거움(맞으면 크게 휘청)
   //  points: 점수 모드에서 맞혔을 때 기본 점수 (머리는 1.5배)
   //  cm:     실제 물건의 가장 긴 쪽 길이(cm). 화면 크기는 이 값으로 자동 계산 (아래 itemSize)
+  //  fly:    날아가는 모양  spin 빙글빙글 / dart 쭉 곧게(펜, 분필) / flip 넘실넘실(책, 키보드)
+  //                         lob 높이 포물선(화분, 공, 음료) / glide 하늘하늘(종이비행기)
+  //                         propeller 프로펠러처럼 빠르게(자, 우산) / flutter 팔랑팔랑(포스트잇)
+  //  fx:     맞았을 때 효과  splash 액체 튐+얼룩 / noodle 면발 / ice 얼음 / burst 펑 터짐(물풍선)
+  //                         stick 몸에 붙음(포스트잇) / sheets 종이 흩날림 / keys 자판 튐 / spark 불꽃
+  //                         shatter 화분 깨짐 / print 신발 자국 / bounce 나한테 튕겨 옴(배구공)
+  //                         dust 분필 가루 / pencils 필기구 쏟아짐 / food 반찬 튐 / staples 심 튐
+  //                         crumple 종이 부스러기 / ink 잉크 점 / stars 별이 더 많이 / none 없음
+  //  snd:    부딪히는 소리 paper, plastic, metal, book, splash, slap, crash, ball, twang, click, soft, can
   // ---------------------------------------------------------
   items: {
     // --- 사무실 ---
-    paper:     { name: '종이뭉치',   force: 1, points: 80,  cm: 9 },
-    pen:       { name: '볼펜',       force: 1, points: 80,  cm: 14 },
-    postit:    { name: '포스트잇',   force: 1, points: 80,  cm: 8 },
-    tape:      { name: '테이프',     force: 1, points: 90,  cm: 11 },
-    stapler:   { name: '스테이플러', force: 2, points: 120, cm: 16 },
-    mouse:     { name: '마우스',     force: 2, points: 120, cm: 11 },
-    calculator:{ name: '계산기',     force: 2, points: 120, cm: 15 },
-    coffee:    { name: '커피컵',     force: 2, points: 130, cm: 12, splash: '#6b4226' },
-    cupnoodle: { name: '컵라면',     force: 2, points: 130, cm: 11, splash: '#e8a33d' },
-    binder:    { name: '파일철',     force: 2, points: 130, cm: 31 },
-    shoe:      { name: '구두',       force: 3, points: 150, cm: 27 },
-    plant:     { name: '화분',       force: 3, points: 170, cm: 32, splash: '#7a5230' },
-    keyboard:  { name: '키보드',     force: 3, points: 170, cm: 44 },
+    paper:     { name: '종이뭉치',   force: 1, points: 80,  cm: 9, fly: 'spin', fx: 'crumple', snd: 'paper' },
+    pen:       { name: '볼펜',       force: 1, points: 80,  cm: 14, fly: 'dart', fx: 'ink', snd: 'plastic' },
+    postit:    { name: '포스트잇',   force: 1, points: 80,  cm: 8, fly: 'flutter', fx: 'stick', snd: 'paper' },
+    stapler:   { name: '스테이플러', force: 2, points: 120, cm: 16, fly: 'spin', fx: 'staples', snd: 'metal' },
+    mouse:     { name: '마우스',     force: 2, points: 120, cm: 11, fly: 'spin', fx: 'spark', snd: 'plastic' },
+    calculator:{ name: '계산기',     force: 2, points: 120, cm: 15, fly: 'spin', fx: 'keys', snd: 'plastic' },
+    coffee:    { name: '커피컵',     force: 2, points: 130, cm: 12, splash: '#6b4226', fly: 'lob', fx: 'splash', snd: 'splash' },
+    cupnoodle: { name: '컵라면',     force: 2, points: 130, cm: 11, splash: '#e8a33d', fly: 'lob', fx: 'noodle', snd: 'splash' },
+    binder:    { name: '파일철',     force: 2, points: 130, cm: 31, fly: 'flip', fx: 'sheets', snd: 'book' },
+    shoe:      { name: '구두',       force: 3, points: 150, cm: 27, fly: 'spin', fx: 'print', snd: 'slap' },
+    plant:     { name: '화분',       force: 3, points: 170, cm: 32, splash: '#7a5230', fly: 'lob', fx: 'shatter', snd: 'crash' },
+    keyboard:  { name: '키보드',     force: 3, points: 170, cm: 44, fly: 'flip', fx: 'keys', snd: 'plastic' },
     // --- 교실 / 옆자리 ---
-    chalk:     { name: '분필',       force: 1, points: 80,  cm: 8 },
-    plane:     { name: '종이비행기', force: 1, points: 90,  cm: 24 },
-    triangle:  { name: '삼각자',     force: 1, points: 90,  cm: 24 },
-    ruler:     { name: '30cm 자',    force: 1, points: 90,  cm: 31 },
-    pencil:    { name: '연필',       force: 1, points: 80,  cm: 18 },
-    rubber:    { name: '지우개',     force: 1, points: 80,  cm: 6 },
-    snack:     { name: '과자봉지',   force: 1, points: 80,  cm: 24 },
-    eraser:    { name: '칠판지우개', force: 2, points: 120, cm: 15, splash: '#e8e8e8' },
-    balloon:   { name: '물풍선',     force: 2, points: 130, cm: 15, splash: '#74c0fc' },
-    milk:      { name: '우유팩',     force: 2, points: 120, cm: 10, splash: '#f8f9fa' },
-    rollbook:  { name: '출석부',     force: 2, points: 120, cm: 30 },
-    pencase:   { name: '필통',       force: 2, points: 130, cm: 21 },
-    ball:      { name: '배구공',     force: 2, points: 130, cm: 21 },
-    lunchbox:  { name: '도시락',     force: 3, points: 150, cm: 20 },
-    slipper:   { name: '실내화',     force: 3, points: 150, cm: 26 },
-    textbook:  { name: '교과서',     force: 3, points: 160, cm: 26 },
-    globe:     { name: '지구본',     force: 3, points: 170, cm: 36 },
-    bag:       { name: '책가방',     force: 3, points: 160, cm: 42 },
+    chalk:     { name: '분필',       force: 1, points: 80,  cm: 8, fly: 'dart', fx: 'dust', snd: 'click' },
+    plane:     { name: '종이비행기', force: 1, points: 90,  cm: 24, fly: 'glide', fx: 'none', snd: 'paper' },
+    triangle:  { name: '삼각자',     force: 1, points: 90,  cm: 24, fly: 'spin', fx: 'none', snd: 'plastic' },
+    ruler:     { name: '30cm 자',    force: 1, points: 90,  cm: 31, fly: 'propeller', fx: 'none', snd: 'twang' },
+    pencil:    { name: '연필',       force: 1, points: 80,  cm: 18, fly: 'dart', fx: 'none', snd: 'click' },
+    rubber:    { name: '지우개',     force: 1, points: 80,  cm: 6, fly: 'spin', fx: 'dust', snd: 'soft' },
+    eraser:    { name: '칠판지우개', force: 2, points: 120, cm: 15, splash: '#e8e8e8', fly: 'spin', fx: 'dust', snd: 'soft' },
+    balloon:   { name: '물풍선',     force: 2, points: 130, cm: 15, splash: '#74c0fc', fly: 'lob', fx: 'burst', snd: 'splash' },
+    milk:      { name: '우유팩',     force: 2, points: 120, cm: 10, splash: '#f8f9fa', fly: 'lob', fx: 'splash', snd: 'splash' },
+    rollbook:  { name: '출석부',     force: 2, points: 120, cm: 30, fly: 'flip', fx: 'sheets', snd: 'book' },
+    pencase:   { name: '필통',       force: 2, points: 130, cm: 21, fly: 'spin', fx: 'pencils', snd: 'soft' },
+    ball:      { name: '배구공',     force: 2, points: 130, cm: 21, fly: 'lob', fx: 'bounce', snd: 'ball' },
+    lunchbox:  { name: '도시락',     force: 3, points: 150, cm: 20, fly: 'lob', fx: 'food', snd: 'plastic' },
+    slipper:   { name: '실내화',     force: 3, points: 150, cm: 26, fly: 'spin', fx: 'print', snd: 'slap' },
+    textbook:  { name: '교과서',     force: 3, points: 160, cm: 26, fly: 'flip', fx: 'sheets', snd: 'book' },
+    globe:     { name: '지구본',     force: 3, points: 170, cm: 36, fly: 'lob', fx: 'stars', snd: 'metal' },
+    bag:       { name: '책가방',     force: 3, points: 160, cm: 42, fly: 'lob', fx: 'pencils', snd: 'soft' },
     // --- 대학 강의실 ---
-    airpods:   { name: '무선이어폰', force: 1, points: 90,  cm: 6 },
-    clicker:   { name: '발표 리모컨', force: 1, points: 80, cm: 12 },
-    report:    { name: '레포트',     force: 1, points: 80,  cm: 30 },
-    kimbap:    { name: '삼각김밥',   force: 1, points: 90,  cm: 11 },
-    energy:    { name: '에너지 드링크', force: 2, points: 120, cm: 14, splash: '#c0eb75' },
-    tumbler:   { name: '텀블러',     force: 2, points: 120, cm: 21 },
-    americano: { name: '아메리카노', force: 2, points: 130, cm: 17, splash: '#3b1f0e' },
-    majorbook: { name: '전공책',     force: 3, points: 170, cm: 28 },
-    umbrella:  { name: '우산',       force: 3, points: 160, cm: 50 },
-    laptop:    { name: '노트북',     force: 3, points: 180, cm: 33 }
+    report:    { name: '레포트',     force: 1, points: 80,  cm: 30, fly: 'flip', fx: 'sheets', snd: 'paper' },
+    energy:    { name: '에너지 드링크', force: 2, points: 120, cm: 14, splash: '#c0eb75', fly: 'spin', fx: 'splash', snd: 'can' },
+    americano: { name: '아메리카노', force: 2, points: 130, cm: 17, splash: '#3b1f0e', fly: 'lob', fx: 'ice', snd: 'splash' },
+    majorbook: { name: '전공책',     force: 3, points: 170, cm: 28, fly: 'flip', fx: 'sheets', snd: 'book' },
+    umbrella:  { name: '우산',       force: 3, points: 160, cm: 50, fly: 'propeller', fx: 'none', snd: 'plastic' },
+    laptop:    { name: '노트북',     force: 3, points: 180, cm: 33, fly: 'flip', fx: 'spark', snd: 'plastic' }
   },
 
 
@@ -198,10 +204,35 @@ window.GAME_CONFIG = {
   //  멘탈 = 100 - 아픔. 아래 숫자만큼 멘탈이 깎이고, 가만히 두면 초당 recoverPerSec씩 회복.
   //  멘탈이 0%가 되면 기절 → 결과 화면 → 새 게임
   free: {
-    pain: { heavy: 5, head: 4, body: 2.5, finger: 2, water: 0.5 },   // 무거운 물건 / 머리 / 몸 / 손가락 욕(2초마다) / 물총(0.2초마다)
+    pain: { heavy: 5, head: 4, body: 2.5, finger: 3, water: 0.5 },   // 무거운 물건 / 머리 / 몸 / 손가락 욕(2초마다) / 물총(0.2초마다)
     recoverPerSec: 1,        // 초당 멘탈 회복 (예전 4)
+    recoverDelay: 2,         // 마지막으로 맞고 나서 이 시간(초)이 지나야 회복 시작 (계속 때리는 동안엔 회복 안 함)
     faintTime: 2.6           // 쓰러지는 연출을 보여 주는 시간(초). 그 뒤 결과 화면
   },
+
+  // 콤보: 연달아 맞히면 콤보가 오르고, 콤보만큼 더 아프게(자유) / 점수 더 많이(점수 모드)
+  //  window 초 안에 다음 명중이 없거나 빗나가면 끊김. 배율 = 1 + step × (콤보 - 1), 최대 max
+  combo: { window: 1.6, scoreWindow: 4, step: 0.1, max: 2 },
+
+  // 도전 과제: 달성하면 화면 위에 알림 + 처음 화면 '도전 과제'에 기록 (조건은 game.js 의 checkAch)
+  achievements: [
+    { id: 'firstKo',   name: '첫 K.O.',       desc: '아무 상대나 기절시키기' },
+    { id: 'speedKo',   name: '스피드런',      desc: '20초 안에 기절시키기' },
+    { id: 'allKo',     name: '순회 공연',     desc: '4개 맵의 상대를 모두 기절시키기' },
+    { id: 'combo10',   name: '콤보 장인',     desc: '10콤보 달성' },
+    { id: 'combo25',   name: '콤보의 신',     desc: '25콤보 달성' },
+    { id: 'head20',    name: '저격수',        desc: '한 판에 머리 20번 맞히기' },
+    { id: 'waterKo',   name: '물고문',        desc: '물총만 써서 기절시키기' },
+    { id: 'fingerKo',  name: '정신 공격',     desc: '손가락 욕만 써서 기절시키기' },
+    { id: 'allTools',  name: '만물상',        desc: '한 판에 모든 도구 한 번씩 써 보기' },
+    { id: 'postit5',   name: '포스트잇 장인', desc: '상대 몸에 포스트잇 5장 붙이기' },
+    { id: 'ballBack',  name: '자업자득',      desc: '튕겨 나온 배구공에 맞아 보기' },
+    { id: 'pile30',    name: '난장판',        desc: '바닥에 물건 30개 쌓기' },
+    { id: 'clean10',   name: '깔끔쟁이',      desc: '바닥 치우기 10번 (누적)' },
+    { id: 'score3k',   name: '프로 땡땡이',   desc: '점수 모드 3,000점' },
+    { id: 'score10k',  name: '전설의 직원',   desc: '점수 모드 10,000점' },
+    { id: 'survive60', name: '투명 인간',     desc: '점수 모드에서 60초 버티기' }
+  ],
 
   // 점수 모드 규칙
   score: {
