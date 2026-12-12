@@ -130,55 +130,62 @@ window.GAME_CONFIG = {
   // 던지는 물건
   //  force:  1=가벼움, 2=보통, 3=무거움(맞으면 크게 휘청)
   //  points: 점수 모드에서 맞혔을 때 기본 점수 (머리는 1.5배)
-  //  size:   화면에 그려지는 크기(px)
+  //  cm:     실제 물건의 가장 긴 쪽 길이(cm). 화면 크기는 이 값으로 자동 계산 (아래 itemSize)
   // ---------------------------------------------------------
   items: {
     // --- 사무실 ---
-    paper:     { name: '종이뭉치',   force: 1, points: 80,  size: 34 },
-    pen:       { name: '볼펜',       force: 1, points: 80,  size: 36 },
-    postit:    { name: '포스트잇',   force: 1, points: 80,  size: 32 },
-    tape:      { name: '테이프',     force: 1, points: 90,  size: 36 },
-    stapler:   { name: '스테이플러', force: 2, points: 120, size: 44 },
-    mouse:     { name: '마우스',     force: 2, points: 120, size: 38 },
-    calculator:{ name: '계산기',     force: 2, points: 120, size: 44 },
-    coffee:    { name: '커피컵',     force: 2, points: 130, size: 44, splash: '#6b4226' },
-    cupnoodle: { name: '컵라면',     force: 2, points: 130, size: 46, splash: '#e8a33d' },
-    binder:    { name: '파일철',     force: 2, points: 130, size: 60 },
-    shoe:      { name: '구두',       force: 3, points: 150, size: 58 },
-    plant:     { name: '화분',       force: 3, points: 170, size: 70, splash: '#7a5230' },
-    keyboard:  { name: '키보드',     force: 3, points: 170, size: 96 },
+    paper:     { name: '종이뭉치',   force: 1, points: 80,  cm: 9 },
+    pen:       { name: '볼펜',       force: 1, points: 80,  cm: 14 },
+    postit:    { name: '포스트잇',   force: 1, points: 80,  cm: 8 },
+    tape:      { name: '테이프',     force: 1, points: 90,  cm: 11 },
+    stapler:   { name: '스테이플러', force: 2, points: 120, cm: 16 },
+    mouse:     { name: '마우스',     force: 2, points: 120, cm: 11 },
+    calculator:{ name: '계산기',     force: 2, points: 120, cm: 15 },
+    coffee:    { name: '커피컵',     force: 2, points: 130, cm: 12, splash: '#6b4226' },
+    cupnoodle: { name: '컵라면',     force: 2, points: 130, cm: 11, splash: '#e8a33d' },
+    binder:    { name: '파일철',     force: 2, points: 130, cm: 31 },
+    shoe:      { name: '구두',       force: 3, points: 150, cm: 27 },
+    plant:     { name: '화분',       force: 3, points: 170, cm: 32, splash: '#7a5230' },
+    keyboard:  { name: '키보드',     force: 3, points: 170, cm: 44 },
     // --- 교실 / 옆자리 ---
-    chalk:     { name: '분필',       force: 1, points: 80,  size: 30 },
-    plane:     { name: '종이비행기', force: 1, points: 90,  size: 46 },
-    triangle:  { name: '삼각자',     force: 1, points: 90,  size: 56 },
-    ruler:     { name: '30cm 자',    force: 1, points: 90,  size: 84 },
-    pencil:    { name: '연필',       force: 1, points: 80,  size: 40 },
-    rubber:    { name: '지우개',     force: 1, points: 80,  size: 30 },
-    snack:     { name: '과자봉지',   force: 1, points: 80,  size: 48 },
-    eraser:    { name: '칠판지우개', force: 2, points: 120, size: 46, splash: '#e8e8e8' },
-    balloon:   { name: '물풍선',     force: 2, points: 130, size: 42, splash: '#74c0fc' },
-    milk:      { name: '우유팩',     force: 2, points: 120, size: 36, splash: '#f8f9fa' },
-    rollbook:  { name: '출석부',     force: 2, points: 120, size: 56 },
-    pencase:   { name: '필통',       force: 2, points: 130, size: 52 },
-    ball:      { name: '배구공',     force: 2, points: 130, size: 58 },
-    lunchbox:  { name: '도시락',     force: 3, points: 150, size: 56 },
-    slipper:   { name: '실내화',     force: 3, points: 150, size: 56 },
-    textbook:  { name: '교과서',     force: 3, points: 160, size: 64 },
-    globe:     { name: '지구본',     force: 3, points: 170, size: 74 },
-    bag:       { name: '책가방',     force: 3, points: 160, size: 86 },
+    chalk:     { name: '분필',       force: 1, points: 80,  cm: 8 },
+    plane:     { name: '종이비행기', force: 1, points: 90,  cm: 24 },
+    triangle:  { name: '삼각자',     force: 1, points: 90,  cm: 24 },
+    ruler:     { name: '30cm 자',    force: 1, points: 90,  cm: 31 },
+    pencil:    { name: '연필',       force: 1, points: 80,  cm: 18 },
+    rubber:    { name: '지우개',     force: 1, points: 80,  cm: 6 },
+    snack:     { name: '과자봉지',   force: 1, points: 80,  cm: 24 },
+    eraser:    { name: '칠판지우개', force: 2, points: 120, cm: 15, splash: '#e8e8e8' },
+    balloon:   { name: '물풍선',     force: 2, points: 130, cm: 15, splash: '#74c0fc' },
+    milk:      { name: '우유팩',     force: 2, points: 120, cm: 10, splash: '#f8f9fa' },
+    rollbook:  { name: '출석부',     force: 2, points: 120, cm: 30 },
+    pencase:   { name: '필통',       force: 2, points: 130, cm: 21 },
+    ball:      { name: '배구공',     force: 2, points: 130, cm: 21 },
+    lunchbox:  { name: '도시락',     force: 3, points: 150, cm: 20 },
+    slipper:   { name: '실내화',     force: 3, points: 150, cm: 26 },
+    textbook:  { name: '교과서',     force: 3, points: 160, cm: 26 },
+    globe:     { name: '지구본',     force: 3, points: 170, cm: 36 },
+    bag:       { name: '책가방',     force: 3, points: 160, cm: 42 },
     // --- 대학 강의실 ---
-    airpods:   { name: '무선이어폰', force: 1, points: 90,  size: 28 },
-    clicker:   { name: '발표 리모컨', force: 1, points: 80, size: 32 },
-    report:    { name: '레포트',     force: 1, points: 80,  size: 52 },
-    kimbap:    { name: '삼각김밥',   force: 1, points: 90,  size: 40 },
-    energy:    { name: '에너지드링크', force: 2, points: 120, size: 40, splash: '#c0eb75' },
-    tumbler:   { name: '텀블러',     force: 2, points: 120, size: 48 },
-    americano: { name: '아메리카노', force: 2, points: 130, size: 50, splash: '#3b1f0e' },
-    majorbook: { name: '전공책',     force: 3, points: 170, size: 72 },
-    umbrella:  { name: '우산',       force: 3, points: 160, size: 104 },
-    laptop:    { name: '노트북',     force: 3, points: 180, size: 96 }
+    airpods:   { name: '무선이어폰', force: 1, points: 90,  cm: 6 },
+    clicker:   { name: '발표 리모컨', force: 1, points: 80, cm: 12 },
+    report:    { name: '레포트',     force: 1, points: 80,  cm: 30 },
+    kimbap:    { name: '삼각김밥',   force: 1, points: 90,  cm: 11 },
+    energy:    { name: '에너지 드링크', force: 2, points: 120, cm: 14, splash: '#c0eb75' },
+    tumbler:   { name: '텀블러',     force: 2, points: 120, cm: 21 },
+    americano: { name: '아메리카노', force: 2, points: 130, cm: 17, splash: '#3b1f0e' },
+    majorbook: { name: '전공책',     force: 3, points: 170, cm: 28 },
+    umbrella:  { name: '우산',       force: 3, points: 160, cm: 50 },
+    laptop:    { name: '노트북',     force: 3, points: 180, cm: 33 }
   },
 
+
+  // 물건 크기 계산 (모든 물건 공통)
+  //  - 상대에게 도착했을 때: cm × pxPerCm × 상대 배율 (너무 작으면 minPx)
+  //  - 손에 들고 있을 때(가까이 있음): cm × handPxPerCm, handMin~handMax 사이
+  //  - 이미지의 투명한 여백은 빼고 '실제로 그려진 부분'의 긴 쪽이 이 크기가 되게 맞춤
+  itemSize: { pxPerCm: 3, minPx: 26, handPxPerCm: 5, handMin: 56, handMax: 170 },
+  maxFloorItems: 30,         // 바닥에 떨어져 쌓이는 물건 최대 개수 (넘으면 오래된 것부터 사라짐)
 
   // 점수 모드 규칙
   score: {

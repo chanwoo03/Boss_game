@@ -96,7 +96,8 @@ button:focus-visible { outline: 3px solid #4dabf7; outline-offset: 2px; }
 /* 도구 막대 */
 .toolbar { display: flex; gap: 4px; padding: 10px 2px 0; overflow-x: auto; }
 .tool { position: relative; flex: 1 0 52px; max-width: 76px; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 58px; padding: 5px 2px 4px; border-radius: 10px; background: #2d3037; border: 2px solid transparent; color: var(--ink); font: 700 11px "Noto Sans KR", sans-serif; cursor: pointer; white-space: nowrap; }
-.tool span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+/* 긴 이름(무선이어폰, 발표 리모컨)은 잘리지 않게 두 줄까지. keep-all: 한글 단어 중간에서 줄바꿈 안 함 */
+.tool span { max-width: 100%; white-space: normal; word-break: keep-all; text-align: center; line-height: 1.15; font-size: 10.5px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tool .ico { width: 38px; height: 38px; background: #3a3e46; border-radius: 8px; }
 .tool kbd { position: absolute; top: 2px; left: 5px; font: 700 11px "Noto Sans KR", sans-serif; color: var(--muted); }
 .tool.on { border-color: var(--note); background: #3b3820; }

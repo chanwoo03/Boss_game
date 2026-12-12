@@ -56,6 +56,21 @@ fs.mkdirSync(SHOTS, { recursive: true });
   const off = beat === null ? 99 : Math.abs(beat / 2 - Math.round(beat / 2)) * 2;
   check(off < 0.15, `돌아보기 시작 박자 = ${beat && beat.toFixed(3)} (2의 배수 근처여야 함)`);
 
+  // 물건 크기: 이미지 여백을 재서 맞췄는지, 실제 크기 순서대로인지 (키보드 > 볼펜)
+  const sz = await page.evaluate(() => { window.__game.startGame('free', 'office');
+    return { box: !!window.Assets.box('items/keyboard'), kb: window.__game.itemPx('keyboard'), pen: window.__game.itemPx('pen') }; });
+  check(sz.box && sz.kb > sz.pen * 2, `물건 크기: 키보드 ${Math.round(sz.kb)}px > 볼펜 ${Math.round(sz.pen)}px, 여백 측정 ${sz.box}`);
+
+  // 던진 물건이 바닥에 떨어져 쌓이는지
+  await page.evaluate(() => { const S = window.__game.S; S.tool = S.tools.indexOf('keyboard'); });
+  const cb = await page.$eval('canvas', c => { const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+  await page.mouse.move(cb.x + 520 / 960 * cb.w, cb.y + 140 / 600 * cb.h);
+  await page.mouse.down(); await page.mouse.up();
+  await page.waitForTimeout(2000);
+  const fl = await page.evaluate(() => window.__game.S.floor.length);
+  check(fl === 1, `던진 물건이 바닥에 쌓임 (${fl}개)`);
+  await page.screenshot({ path: path.join(SHOTS, 'office-floor.png'), clip });
+
   check(errors.length === 0, `자바스크립트 오류 없음 ${errors.length ? JSON.stringify(errors) : ''}`);
   await browser.close();
   console.log(fails.length ? `\n실패 ${fails.length}개` : '\n전부 통과');

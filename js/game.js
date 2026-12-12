@@ -488,10 +488,30 @@ function drawMoodFx(c, stage) {
 }
 
 // ---- 3-4. 물건 / 손 ----
+// 물건 크기(px) = 실제 길이(cm) 기준. config.js 의 itemSize 참고
+function itemPx(id) {                     // 상대에게 도착했을 때 (상대가 가까이 있는 맵일수록 큼)
+  const z = CFG.itemSize;
+  return Math.max(z.minPx, CFG.items[id].cm * z.pxPerCm) * S.map.bossPos.scale;
+}
+function itemHandPx(id) {                 // 내 손에 들고 있을 때 (눈앞이라 큼)
+  const z = CFG.itemSize;
+  return clamp(CFG.items[id].cm * z.handPxPerCm, z.handMin, z.handMax);
+}
+// 바닥에 누웠을 때: 세로로 긴 그림(우산, 볼펜)은 옆으로 눕히고, 나머지는 거의 그대로
+function isTall(id) { const b = Assets.box(`items/${id}`); return !!b && b.h > b.w * 1.15; }
+function restRot(id) { return (isTall(id) ? (Math.random() < 0.5 ? -1 : 1) * Math.PI / 2 : 0) + rand(-0.2, 0.2); }
+function restHalf(id, size) {             // 누웠을 때 가운데에서 바닥까지 거리 = 짧은 쪽 길이의 절반
+  const b = Assets.box(`items/${id}`);
+  return b ? size * Math.min(b.w, b.h) / Math.max(b.w, b.h) / 2 : size * 0.3;
+}
 function drawItem(c, id, x, y, size, rot) {
   c.save(); c.translate(x, y); c.rotate(rot || 0);
   const img = Assets.get(`items/${id}`);
-  if (img) { c.drawImage(img, -size / 2, -size / 2, size, size); c.restore(); return; }
+  if (img) {                                                       // size = 실제로 그려진 부분의 긴 쪽 길이
+    const b = Assets.box(`items/${id}`) || { x: 0, y: 0, w: img.naturalWidth, h: img.naturalHeight };
+    const k = size / Math.max(b.w, b.h), w = b.w * k, h = b.h * k;
+    c.drawImage(img, b.x, b.y, b.w, b.h, -w / 2, -h / 2, w, h); c.restore(); return;
+  }
   const k = size / 40; c.scale(k, k);
   if (id === 'paper') {
     c.fillStyle = '#f7f7f2'; c.beginPath();
@@ -667,6 +687,7 @@ const S = {
   fingerHeld: false, fingerCd: 0, fingerBank: 0,
   sprayTick: 0, sprayBank: 0, sprayCounted: false,   // 물총
   boss: null, proj: [], parts: [], floats: [], marks: [], punchFx: null,
+  drops: [], floor: [],              // 떨어지는 중인 물건, 바닥에 쌓인 물건
   score: 0, best: 0, playTime: 0, t: 0, paused: false, hits: 0, lastHitAt: 0,
   combo: 0, lastPunch: -9, shake: 0, overTimer: 0,
   beat: 0, bpm: 120,                 // 음악 박자 시계 (박자 단위로 흐르는 시간)
@@ -847,8 +868,8 @@ function sprayHit(x, y) {
 
 // ---- 던지기 ----
 function throwItem(id, tx, ty) {
-  S.proj.push({ id, it: CFG.items[id], sx: 800, sy: H + 30, tx, ty, p: 0, dur: 0.42, rot: 0,
-                spin: rand(8, 14) * (Math.random() < 0.5 ? -1 : 1) });
+  S.proj.push({ id, it: CFG.items[id], sx: 790, sy: 500 + (1 - S.standAmt) * 240, tx, ty, p: 0, dur: 0.42, rot: -0.2,
+                s0: itemHandPx(id), s1: itemPx(id), spin: rand(8, 14) * (Math.random() < 0.5 ? -1 : 1) });
   Snd.whoosh();
 }
 function resolveThrow(p) {
@@ -857,7 +878,10 @@ function resolveThrow(p) {
   if (p.it.splash) for (let i = 0; i < 12; i++) {
     S.parts.push({ type: 'dot', x: p.tx, y: p.ty, vx: rand(-160, 160), vy: rand(-220, 40), g: 700, life: 0.6, max: 0.6, size: rand(3, 6), color: p.it.splash });
   }
-  S.parts.push({ type: 'item', id: p.id, size: p.it.size * 0.7, x: p.tx, y: p.ty, vx: rand(-80, 80), vy: -140, g: 900, rot: p.rot, spin: p.spin, life: 0.9, max: 0.9 });
+  // 튕겨 나간 물건은 상대 발밑 높이(=같은 깊이의 바닥)에 떨어짐. 앞쪽 바닥을 겨눴으면 그 자리에
+  const g = bossGeom(), floorY = Math.max(g.y + rand(-6, 12) * g.s, p.ty) - restHalf(p.id, p.s1);
+  S.drops.push({ id: p.id, size: p.s1, x: p.tx, y: p.ty, vx: rand(-90, 90), vy: rand(-180, -110),
+                 rot: p.rot, spin: p.spin * 0.6, rest: restRot(p.id), floorY, bounces: 0 });
   if (part) {
     reactHit(part, p.it.force, p.tx, p.ty);
     if (S.mode === 'score') {
@@ -882,7 +906,7 @@ function startGame(mode, mapId) {
   S.map = CFG.maps.find(m => m.id === mapId) || CFG.maps[0];
   S.tools = ['fist', ...S.map.items, 'watergun', 'finger'];        // 두 모드 모두 16개
   S.tool = 0;
-  S.proj = []; S.parts = []; S.floats = []; S.marks = []; S.punchFx = null;
+  S.proj = []; S.parts = []; S.floats = []; S.marks = []; S.punchFx = null; S.drops = []; S.floor = [];
   S.score = 0; S.playTime = 0; S.hits = 0; S.lastHitAt = S.t; S.fingerBank = 0;
   S.boss = newBoss(); S.grab = null; S.standing = false; S.down = false; S.fingerHeld = false; S.paused = false;
   S.best = loadBest();
@@ -910,7 +934,7 @@ function gameOver() {
 // 메뉴 뒤에 보이는 배경 화면용
 function attract(mapId) {
   S.mode = 'free'; S.map = CFG.maps.find(m => m.id === mapId) || CFG.maps[0];
-  S.boss = newBoss(); S.grab = null; S.standAmt = 1; S.proj = []; S.parts = []; S.floats = []; S.marks = [];
+  S.boss = newBoss(); S.grab = null; S.standAmt = 1; S.proj = []; S.parts = []; S.floats = []; S.marks = []; S.drops = []; S.floor = [];
 }
 
 // ---- 매 프레임 상태 갱신 ----
@@ -1001,6 +1025,25 @@ function update(dt) {
   // 날아가는 물건
   S.proj.forEach(p => { p.p += dt / p.dur; p.rot += p.spin * dt; if (p.p >= 1) { p.dead = true; resolveThrow(p); } });
   S.proj = S.proj.filter(p => !p.dead);
+  // 떨어지는 물건: 중력 → 바닥에서 한두 번 튀고 멈추면 바닥 목록으로 옮김
+  S.drops.forEach(d => {
+    d.vy += 1100 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
+    if (d.bounces === 0) d.rot += d.spin * dt;
+    else {                                                           // 한 번 튄 뒤로는 누울 각도로 부드럽게 돌아감
+      const diff = ((d.rest - d.rot) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+      d.rot += diff * Math.min(1, dt * 14);
+    }
+    if (d.y >= d.floorY) {
+      d.y = d.floorY; d.bounces++;
+      if (d.bounces >= 3 || Math.abs(d.vy) < 140) {
+        d.dead = true;
+        S.floor.push({ id: d.id, x: d.x, y: d.y, size: d.size, rot: d.rest, shadowY: d.y + restHalf(d.id, d.size) });
+        while (S.floor.length > CFG.maxFloorItems) S.floor.shift();          // 너무 많으면 오래된 것부터
+        S.floor.sort((a, b) => a.y - b.y);                                    // 뒤(위쪽)에 있는 것부터 그리기
+      } else { d.vy *= -0.35; d.vx *= 0.5; d.spin *= 0.5; }
+    }
+  });
+  S.drops = S.drops.filter(d => !d.dead);
   // 파티클, 떠오르는 글자, 멍 자국
   S.parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += p.g * dt; p.life -= dt; if (p.rot !== undefined) p.rot += p.spin * dt; });
   S.parts = S.parts.filter(p => p.life > 0);
@@ -1038,12 +1081,20 @@ function draw() {
   if (lifted) ctx.translate(0, 26);                                  // 멱살 잡혀서 들어 올려짐 → 화면이 아래로
   drawBackground(ctx, S.map);
   if (!isCaught || !S.grab.self) drawBoss(ctx);
+  S.floor.forEach(f => {                                             // 바닥에 쌓인 물건 (그림자 + 물건)
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; ell(ctx, f.x, f.shadowY, f.size * 0.45, Math.max(3, f.size * 0.08));
+    drawItem(ctx, f.id, f.x, f.y, f.size, f.rot);
+  });
+  S.drops.forEach(d => drawItem(ctx, d.id, d.x, d.y, d.size, d.rot));
   drawFrontProp(ctx, S.map);
 
-  S.proj.forEach(p => {
+  // 날아가는 물건: 막 던졌을 때(눈앞)는 엄폐물 앞에, 멀어지면 엄폐물 뒤에 그림
+  const drawProj = near => S.proj.forEach(p => {
+    if ((p.p < 0.3) !== near) return;
     const e = p.p, x = lerp(p.sx, p.tx, e), y = lerp(p.sy, p.ty, e) - 150 * Math.sin(Math.PI * e);
-    drawItem(ctx, p.id, x, y, p.it.size * lerp(1.7, 0.85, e), p.rot);
+    drawItem(ctx, p.id, x, y, 1 / lerp(1 / p.s0, 1 / p.s1, e), p.rot);   // 1/크기를 고르게 바꿈 = 원근감
   });
+  drawProj(false);
   S.parts.forEach(p => {
     ctx.globalAlpha = clamp(p.life / p.max * 1.5, 0, 1);
     if (p.type === 'star') star(ctx, p.x, p.y, p.size, p.color);
@@ -1053,6 +1104,7 @@ function draw() {
   });
 
   drawCover(ctx, S.map, coverY());
+  drawProj(true);
   if (isCaught) drawGrabber(ctx);
 
   if (playing && !isCaught) {
@@ -1061,7 +1113,7 @@ function draw() {
     else if (tool === 'watergun') drawHandShape(ctx, 'watergun', 770, 470 + lift, 1.1);
     else if (isItem(tool)) {
       drawHandShape(ctx, 'hold', 790, 520 + lift, 1);
-      if (!S.proj.length || S.mode === 'free') drawItem(ctx, tool, 790, 500 + lift, Math.min(170, CFG.items[tool].size * 1.6), -0.2);
+      if (!S.proj.length || S.mode === 'free') drawItem(ctx, tool, 790, 500 + lift, itemHandPx(tool), -0.2);
     } else if (tool === 'fist' && !S.punchFx) drawHandShape(ctx, 'fist', 800, 540 + lift, 0.9);
   }
   if (S.punchFx) {                                                   // 주먹 날리는 효과
@@ -1274,7 +1326,7 @@ function buildToolbar() {
   const bar = $('toolbar'); bar.innerHTML = '';
   S.tools.forEach((id, i) => {
     const btn = document.createElement('button');
-    btn.className = 'tool'; btn.type = 'button'; btn.dataset.i = i;
+    btn.className = 'tool'; btn.type = 'button'; btn.dataset.i = i; btn.title = toolName(id);   // 마우스를 올리면 전체 이름
     btn.appendChild(iconCanvas(id));
     const lab = document.createElement('span'); lab.textContent = toolName(id); btn.appendChild(lab);
     const key = document.createElement('kbd'); key.textContent = (KEYS[i] || '').toUpperCase(); btn.appendChild(key);
@@ -1389,5 +1441,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 // 테스트용으로 상태를 밖에서 볼 수 있게 열어둠
-window.__game = { S, startGame, hitPart, bossGeom, caught };
+window.__game = { S, startGame, hitPart, bossGeom, caught, itemPx, itemHandPx };
 })();
